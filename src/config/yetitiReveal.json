@@ -1,0 +1,46 @@
+{
+  "storm": {
+    "width": 1536,
+    "height": 1024
+  },
+  "aurora": {
+    "width": 1536,
+    "height": 1024
+  },
+  "gust": {
+    "width": 1024,
+    "height": 1024
+  },
+  "burst": {
+    "width": 900,
+    "height": 900
+  },
+  "footprint": {
+    "width": 360,
+    "height": 337
+  },
+  "flake-1": {
+    "width": 72,
+    "height": 96
+  },
+  "flake-2": {
+    "width": 85,
+    "height": 96
+  },
+  "flake-3": {
+    "width": 71,
+    "height": 96
+  },
+  "flake-4": {
+    "width": 65,
+    "height": 96
+  },
+  "flake-5": {
+    "width": 88,
+    "height": 96
+  },
+  "flake-6": {
+    "width": 64,
+    "height": 96
+  }
+}
