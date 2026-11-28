@@ -7,6 +7,8 @@ import {translatedDecorations} from '../simulation/cozyActivities';
 import {rabbitDropTargets} from './rabbitDropTargets';
 import {showLegendaryReveal, type RevealText} from './legendaryReveal';
 import {showBennyReveal} from './bennyReveal';
+import {showYetitiReveal} from './yetitiReveal';
+import {YETITI_ID} from '../config/yetitiRevealArt';
 import {clearBennyCaress, isBenny, startBennyCaress, warmBennyCaress, type BennyCaressSession} from './bennyCaress';
 import {clearLegendaryCard, decorateLegendaryCard, legendaryPortrait} from './legendaryCard';
 import {clearUltimateCard, crownPortrait, decorateUltimateCard} from './ultimateCard';
@@ -132,6 +134,12 @@ const subjectSpecies = (subject?: Subject): SpeciesId | undefined => typeof subj
 function avatar(subject?: Subject, large = false): HTMLElement {
   const species = subjectSpecies(subject);
   const element = node('span', '', large ? 'portrait large' : 'portrait'); element.innerHTML = typeof subject === 'object' ? rabbitPortrait(subject) : portrait(species); if (species) rabbitTheme(element, species); return element;
+}
+/** The species with a full-screen appearance: the legendaries, Benny and Yetiti (owner, 28 November 2026). */
+const hasRevealShow = (species: SpeciesId): boolean => isLegendaryShow(species) || species === BENNY || species === YETITI_ID;
+function openRevealShow(species: SpeciesId, text: RevealText, onClose?: () => void): HTMLDialogElement {
+  if (isLegendaryShow(species)) return showLegendaryReveal(species, text, onClose);
+  return species === YETITI_ID ? showYetitiReveal(text, onClose) : showBennyReveal(text, onClose);
 }
 export class GameUI {
   private photoControls: ReturnType<typeof mountPhotoControls>;
@@ -1999,7 +2007,8 @@ export class GameUI {
     if (this.dialog.open || this.breedingDialog.open || (document.getElementById('import-dialog') as HTMLDialogElement | null)?.open) return false;
     this.clearRabbitMove(); this.clearWelcome();
     const species = baby.birth.species;
-    if (isLegendaryShow(species) || species === BENNY) { this.closeReception(); this.openReceptionShow(s, birthId); return true; }
+    // Yetiti's great storm (owner, 28 November 2026) only for the first one; the next ones come with the usual card.
+    if (hasRevealShow(species) && (species !== YETITI_ID || !s.discovered.includes(species))) { this.closeReception(); this.openReceptionShow(s, birthId); return true; }
     this.renderReception(s, birthId);
     if (!this.reception.open) this.reception.showModal();
     this.reception.querySelector<HTMLButtonElement>('.reception-actions button:not(:disabled)')?.focus({preventScroll: true});
@@ -2012,7 +2021,7 @@ export class GameUI {
     const show = this.receptionShow; this.receptionShow = null;
     if (show) { if (show.open) show.close(); show.remove(); }
   }
-  /** A legendary's or Benny's show, whose calm end carries the same choices as the reception card. */
+  /** A legendary's, Benny's or Yetiti's show, whose calm end carries the same choices as the reception card. */
   private openReceptionShow(s: GameState, birthId: string): void {
     const species = this.readyBaby(s, birthId)!.birth.species, info = SPECIES[species];
     const text: RevealText = {
@@ -2021,7 +2030,7 @@ export class GameUI {
     };
     let show: HTMLDialogElement | null = null;
     const onClose = () => { if (show && this.receptionShow === show) this.receptionShow = null; };
-    show = isLegendaryShow(species) ? showLegendaryReveal(species, text, onClose) : showBennyReveal(text, onClose);
+    show = openRevealShow(species, text, onClose);
     show.classList.add('reception-show'); show.dataset.birthId = birthId;
     this.receptionShow = show;
   }
@@ -2562,7 +2571,7 @@ export class GameUI {
     this.content.append(legendary ? legendaryPortrait(avatar(species, true), species) : avatar(species, true), node('p', `${typeNames(info.types)} · ${RARITY_NAMES[info.rarity]}`),
       node('p', `${s.rabbits.filter(r => r.species === species).length} lapin${s.rabbits.filter(r => r.species === species).length > 1 ? 's' : ''} dans la prairie.`), node('p', info.price === null ? 'Obtention : reproduction.' : 'Obtention : boutique ou reproduction.'), node('p', `Croissance : ${growthDuration(species) / 60_000} minutes.`));
     if (info.recipe) this.button(this.content, 'Consulter la recette', () => this.openRecipe(species), null, true);
-    if (isLegendaryShow(species) || species === BENNY) this.button(this.content, 'Revoir l’apparition', () => this.legendaryReveal(species, info.name, 'Fermer'), null, true).dataset.replayReveal = species;
+    if (hasRevealShow(species)) this.button(this.content, 'Revoir l’apparition', () => this.legendaryReveal(species, info.name, 'Fermer'), null, true).dataset.replayReveal = species;
     if (!this.history.length) this.button(this.content, 'Retour à la collection', () => this.open({kind: 'collection'}), null, true);
   }
   private renderExtension(s: GameState): void {
@@ -2723,14 +2732,14 @@ export class GameUI {
   }
   private discovery(species: SpeciesId): void {
     if (this.onboardingActive || this.pailleDialogue.element.open) return;
-    if (isLegendaryShow(species) || species === BENNY) { this.legendaryReveal(species, 'Nouvelle découverte !', 'Bienvenue dans la prairie'); return; }
+    if (hasRevealShow(species)) { this.legendaryReveal(species, 'Nouvelle découverte !', 'Bienvenue dans la prairie'); return; }
     const info = SPECIES[species]; this.dialog.replaceChildren(node('h2', 'Nouvelle découverte !'), avatar(species, true), node('h3', info.name), node('p', `${typeNames(info.types)} · ${RARITY_NAMES[info.rarity]}`));
     this.button(this.dialog, 'Bienvenue dans la prairie', () => this.dialog.close()); this.dialog.showModal();
   }
-  /** The legendaries and Benny (Mythic): their full-screen first appearance, replayed from the Collection on request. */
+  /** The legendaries, Benny (Mythic) and Yetiti: their full-screen first appearance, replayed from the Collection on request. */
   private legendaryReveal(species: SpeciesId, title: string, button: string): void {
     const info = SPECIES[species], text = {title, name: info.name, details: `${typeNames(info.types)} · ${RARITY_NAMES[info.rarity]}`, button};
-    if (isLegendaryShow(species)) showLegendaryReveal(species, text); else showBennyReveal(text);
+    openRevealShow(species, text);
   }
   private guide(step: GuideStep): void {
     const s = this.snapshot.state; if (!s) return;

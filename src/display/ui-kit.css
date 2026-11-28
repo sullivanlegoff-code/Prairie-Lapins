@@ -125,7 +125,7 @@ button:not(.resource, .meadow-nav, .meadow-tool, .kitchen-object, .breeding-row,
    The carved frame is drawn over the parchment: its image band (26 px) is wider than the border (18 px), so the
    parchment, clipped to the padding box, starts right at the stone's inner edge. */
 #game-panel, #game-panel.shop-fullscreen,
-dialog:not(.paille-dialogue):not(.cuisine-activity):not(.legendary-reveal):not(.benny-reveal):not(.reception-card):not(.update-news),
+dialog:not(.paille-dialogue):not(.cuisine-activity):not(.legendary-reveal):not(.benny-reveal):not(.yetiti-reveal):not(.reception-card):not(.update-news),
 #tutorial, #portrait-notice > div, .loading-card,
 .cuisine-activity .cuisine-root :is(.overlay-card, .orientation-card),
 :is(.sky-gifts-card, .jump-rope-card, .benny-flight-card) {
@@ -148,7 +148,7 @@ dialog::backdrop, #panel-backdrop { background: #10161ab8 !important; }
   position: relative; gap: 6px; padding: 4px 4px 8px !important; min-height: 60px;
   border: 0 !important; background: none !important; box-shadow: none !important; justify-content: center;
 }
-.panel-header h2, dialog:not(.paille-dialogue):not(.cuisine-activity):not(.legendary-reveal):not(.benny-reveal) > h2,
+.panel-header h2, dialog:not(.paille-dialogue):not(.cuisine-activity):not(.legendary-reveal):not(.benny-reveal):not(.yetiti-reveal) > h2,
 .cuisine-activity .cuisine-root :is(.overlay-card, .orientation-card) h2 {
   flex: 0 1 auto !important; width: fit-content; max-width: 100%; box-sizing: border-box;
   margin: 0 auto !important; padding: 9px 34px 12px !important;
@@ -160,7 +160,7 @@ dialog::backdrop, #panel-backdrop { background: #10161ab8 !important; }
   text-shadow: 0 2px 0 #3a1408 !important; filter: drop-shadow(0 3px 2px #2a120866);
   overflow-wrap: anywhere;
 }
-dialog:not(.paille-dialogue):not(.cuisine-activity):not(.legendary-reveal):not(.benny-reveal) > h2 {
+dialog:not(.paille-dialogue):not(.cuisine-activity):not(.legendary-reveal):not(.benny-reveal):not(.yetiti-reveal) > h2 {
   position: relative !important; top: auto !important; display: block; margin-bottom: 12px !important;
 }
 /* Keep the title centred between the two round buttons. */
