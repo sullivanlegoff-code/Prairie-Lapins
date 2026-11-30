@@ -20,7 +20,7 @@ import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, 
   POWER_NAMES, SWIPE, SLOW_RATE, CATCH_UP_MS, HIT_STOP, plural, BENNY_AT, BENNY_SIZE, BLADES, CAMERA_BACK, CAM_LANE, CLIFF_DEPTH, CLIFF_TILE,
   COIN_FLIGHT, COIN_FLIGHTS, FAR, FLICK, FLOOR_RATIO, FOG_RGB, FOG_TO, GAP_SHADE, GATE_FLASH, HIT_STOP_GAP, HOLE_DARK, HOLE_RGB, HOP_CARRY,
   LANE_WIDTH, LUNGE_FROM, MEADOW_GREEN, MEADOW_TILE, NEAR, PROP_EVERY, SHAKES, STREAK_MS, TALLY_GAP, TALLY_MS, TURN_SPEED, VERGE, WALL_HEIGHT,
-  WALL_STRIDE_M, WALL_TILT_PAINTED, WING_CHANGE_MS,
+  WALL_STRIDE_M, WALL_TILT_PAINTED, WING_CHANGE_MS, OBSTACLE_HIGH, WALL_CUE_FROM, WALL_ROW_TIP, fullPillarRow, stairCuts, standHeight,
   type PaintedName, type DecorName, type StripLevel, type StripPicture, type HintKind, type RunSound} from './bennyRunLook';
 export {BENNY_RUN_DECOR, decorLoaded, decorTiled, stripsPrepared, FOG_FROM, FOG_TO, FOG_RGB, hazeAt, type RunSound} from './bennyRunLook';
 /** What a run won, said on the end card: pattes (its coins paid, none once the day's rewarded runs are used), Hearts, the
@@ -716,11 +716,15 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   /** The record when this run started, whether it is beaten yet, and the last 500 m reached. */
   /** How many times each kind of obstacle has been got past this run. */
   const cleared = new Map<string, number>();
+  /** The row of pillars across the road ahead and when it was looked for (rowAcross); whether this run has said to run on the wall. */
+  let rowAhead = -1, rowLookedAt = -1e9, rowTold = false;
   let comboShown = 0, livesLost = false, multShown = 1, runBest = 0, beaten = false, milestone = 0, metresBest = 0, metresBeaten = false;
   /** The hints already given on this device. */
   const hinted = (() => { try { return new Set<string>(JSON.parse(localStorage.getItem(HINTS_KEY) ?? '[]')); } catch { return new Set<string>(); } })();
   function hints(g: BennyRun): void {
     if (g.tutorial) return;
+    // A row of pillars across the road, the first one of the run while she has not run on a wall yet: said (each run).
+    if (!rowTold && g.wallRuns === 0 && !g.wall) { const row = rowAcross(g); if (row >= 0 && row - g.distance < 40) { rowTold = true; tip(WALL_ROW_TIP); } }
     const near = (z: number) => z - g.distance > 0 && z - g.distance < 38;
     const kinds: HintKind[] = [];
     for (const e of g.entities) if (near(e.z)) kinds.push(...(e.rock ? ['rock'] : e.geyser ? ['geyser'] : e.cart ? ['cart'] : e.snow ? ['snow'] : e.kind === 'fireball' ? ['fire'] : e.kind === 'spring' ? ['spring'] : e.gold ? ['gold'] : []) as HintKind[]);
@@ -1082,47 +1086,73 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   const DECK_TILE = PLANK_ALONG, STEP_TILE = 2.4;
   /** The top of the wall in the middle of a wide hall, in each world: the walls' rough stone, warm and unlike the road's slabs. */
   const MID_TOP = {grotte: 'decor-corps-ocre', pont: 'decor-lave-corps-roche', montagne: 'decor-neige-corps-roche'} as const satisfies Record<RunSetting, DecorName>;
+  /** The cuts of the stairs being drawn and each piece's height (reused every frame: nothing allocated). */
+  const stairZs: number[] = [], stairHs: number[] = [];
+  /** Cuts the stairs `l` on the screen (`from` to `to` m ahead) into flat treads fixed on the road: their distances in `stairZs`, each
+   *  piece's height in `stairHs` (see stairCuts). Returns how many pieces. */
+  function stairPieces(g: BennyRun, l: {lane: number; from: number; to: number; top: number}, from: number, to: number): number {
+    stairCuts(l, g.distance, from, to, stairZs); stairHs.length = 0;
+    for (let i = 0; i + 1 < stairZs.length; i++) stairHs.push(ledgeHeight(g, l.lane, g.distance + (stairZs[i] + stairZs[i + 1]) / 2));
+    return stairHs.length;
+  }
+  /** The shadow a raised stretch casts on the road beside it, `x` m across to `x + dx`, from `from` to `to` m ahead: along the road's
+   *  bend like the stretch itself, cut where it is (one straight quad cut across the bend: it slid over the road and under Benny's
+   *  platform as she ran on it). Creates nothing. */
+  function sideShadow(c: CanvasRenderingContext2D, x: number, dx: number, from: number, to: number, fill: string): void {
+    const horizon = height * HORIZON, eye = cameraHeight() + camUp;
+    c.beginPath(); c.moveTo(screenX(x, from), horizon + eye * scaleAt(from));
+    for (let z = from; ; z = Math.min(to, z + (z < 25 ? 2 : 6))) { c.lineTo(screenX(x, z), horizon + eye * scaleAt(z)); if (z >= to) break; }
+    for (let z = to; ; z = Math.max(from, z - (z < 25 ? 2 : 6))) { c.lineTo(screenX(x + dx, z), horizon + eye * scaleAt(z)); if (z <= from) break; }
+    c.closePath(); c.fillStyle = fill; c.fill();
+  }
+  /** A dark edge along a raised stretch: a band 9 cm wide at `x` m across, `up` m high, through the distances `zs` (nothing created). */
+  function deckEdge(c: CanvasRenderingContext2D, x: number, up: number, zs: readonly number[], fill: string): void {
+    const horizon = height * HORIZON, eye = cameraHeight() + camUp, half = .045;
+    c.beginPath();
+    for (let i = 0; i < zs.length; i++) { const z = zs[i], y = horizon + (eye - up) * scaleAt(z); if (i) c.lineTo(screenX(x - half, z), y); else c.moveTo(screenX(x - half, z), y); }
+    for (let i = zs.length - 1; i >= 0; i--) { const z = zs[i]; c.lineTo(screenX(x + half, z), horizon + (eye - up) * scaleAt(z)); }
+    c.closePath(); c.fillStyle = fill; c.fill();
+  }
   function ledges(c: CanvasRenderingContext2D, g: BennyRun): void {
     for (const l of [...g.ledges].sort((a, b) => b.from - a.from)) {
       const from = Math.max(NEAR, l.from - g.distance), to = Math.min(FAR, l.to - g.distance); if (to <= from) continue;
       const n = lanesAt(g, l.from), x = (l.lane - (n - 1) / 2) * LANE_WIDTH, x0 = x - LANE_WIDTH * .47, x1 = x + LANE_WIDTH * .47;
       if (l.wall) { midWall(c, g, l, from, to, x0, x1); continue; }
       const look = paintedLook(settingAt(g, l.from)), stone = STEP_SIDE[settingAt(g, l.from)], across = (x1 - x0) / DECK_TILE;
-      // Far to near: each step's planks on top, its riser of stone facing Benny, its stone sides.
-      const zs: number[] = []; for (let z = from; z < to; z += z < 25 ? .5 : 1.5) zs.push(z); zs.push(to);
-      for (let i = zs.length - 2; i >= 0; i--) {
-        const z = zs[i], z1 = zs[i + 1], h = ledgeHeight(g, l.lane, g.distance + z), h1 = ledgeHeight(g, l.lane, g.distance + z1), world = g.distance + z;
+      // Far to near: each tread's planks on top at its own height, its riser of stone facing Benny, its stone sides. (Cut at every
+      // step's edge, fixed on the road, since 30 Nov.: flat treads that stay put under her, see stairCuts.)
+      const pieces = stairPieces(g, l, from, to);
+      for (let i = pieces - 1; i >= 0; i--) {
+        const z = stairZs[i], z1 = stairZs[i + 1], h = stairHs[i], world = g.distance + z;
         for (const [sx, dx] of [[x0, -1], [x1, 1]] as const) if (dx * (sx + bendAt(z) - camX) < 0)
-          paintedQuad(c, [project(sx, z, 0), project(sx, z1, 0), project(sx, z1, h1), project(sx, z, h)], look.wallOff, stone, z, world / STEP_TILE, 0, (z1 - z) / STEP_TILE, Math.max(h, h1) / STEP_TILE, .12);
-        paintedQuad(c, [project(x0, z, h), project(x1, z, h), project(x1, z1, h1), project(x0, z1, h1)], look.wall, 'decor-planches', z, 0, world / DECK_TILE, across, (z1 - z) / DECK_TILE);
-        // The riser where a step goes up (seen from in front): stone.
-        const below = ledgeHeight(g, l.lane, world - .01);
+          paintedQuad(c, [project(sx, z, 0), project(sx, z1, 0), project(sx, z1, h), project(sx, z, h)], look.wallOff, stone, z, world / STEP_TILE, 0, (z1 - z) / STEP_TILE, h / STEP_TILE, .12);
+        paintedQuad(c, [project(x0, z, h), project(x1, z, h), project(x1, z1, h), project(x0, z1, h)], look.wall, 'decor-planches', z, 0, world / DECK_TILE, across, (z1 - z) / DECK_TILE);
+        // The riser where a step goes up (seen from in front): stone; a dark edge where a tread ends, up or down.
+        const below = i > 0 ? stairHs[i - 1] : from > NEAR ? 0 : h;
         if (h > below + .05) paintedQuad(c, [project(x0, z, below), project(x1, z, below), project(x1, z, h), project(x0, z, h)], look.wallOff, stone, z, 0, 0, (x1 - x0) / STEP_TILE, (h - below) / STEP_TILE);
-        if (decorReady() && h > below + .05) { const a = project(x0, z, h), b = project(x1, z, h); c.strokeStyle = 'rgba(40,24,12,.7)'; c.lineWidth = Math.max(1, a.s * .05); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
+        if (decorReady() && Math.abs(h - below) > .05) { const edge = Math.max(h, below), a = project(x0, z, edge), b = project(x1, z, edge); c.strokeStyle = 'rgba(40,24,12,.7)'; c.lineWidth = Math.max(1, a.s * .05); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
       }
     }
   }
   /** The long wall in the middle of a wide hall (17 Nov.): built like the walls of its world, seen from behind and from the side — its
    *  shadow on the road, the body's stones, the coloured band with its arches at the foot, a paved top with a pale lip, the body again
    *  on the end that faces Benny. Wooden stairs read as a footbridge, not as a wall. */
-  function midWall(c: CanvasRenderingContext2D, g: BennyRun, l: {lane: number; from: number; to: number}, from: number, to: number, x0: number, x1: number): void {
+  function midWall(c: CanvasRenderingContext2D, g: BennyRun, l: {lane: number; from: number; to: number; top: number}, from: number, to: number, x0: number, x1: number): void {
     const setting = settingAt(g, l.from), look = MID_LOOK[setting], across = (x1 - x0) / STEP_TILE, band = .9;
-    for (const [sx, dx] of [[x0, -.45], [x1, .45]] as const) quad(c, [project(sx, from, 0), project(sx + dx, from, 0), project(sx + dx, to, 0), project(sx, to, 0)], 'rgba(0,0,0,.24)');
-    const zs: number[] = []; for (let z = from; z < to; z += z < 25 ? .5 : 1.5) zs.push(z); zs.push(to);
-    for (let i = zs.length - 2; i >= 0; i--) {
-      const z = zs[i], z1 = zs[i + 1], h = ledgeHeight(g, l.lane, g.distance + z), h1 = ledgeHeight(g, l.lane, g.distance + z1), world = g.distance + z;
+    for (const [sx, dx] of [[x0, -.45], [x1, .45]] as const) sideShadow(c, sx, dx, from, to, 'rgba(0,0,0,.24)');
+    const pieces = stairPieces(g, l, from, to);
+    for (let i = pieces - 1; i >= 0; i--) {
+      const z = stairZs[i], z1 = stairZs[i + 1], h = stairHs[i], world = g.distance + z;
       for (const [sx, dx] of [[x0, -1], [x1, 1]] as const) if (dx * (sx + bendAt(z) - camX) < 0) {
-        paintedQuad(c, [project(sx, z, 0), project(sx, z1, 0), project(sx, z1, h1), project(sx, z, h)], look.flat.blocks, look.blocks, z, world / STEP_TILE, 0, (z1 - z) / STEP_TILE, Math.max(h, h1) / STEP_TILE, .1);
-        const b = Math.min(band, h), b1 = Math.min(band, h1);
-        if (b > .05) paintedQuad(c, [project(sx, z, 0), project(sx, z1, 0), project(sx, z1, b1), project(sx, z, b)], look.flat.base, look.base, z, world / (BASE_TILE * 1.2), 0, (z1 - z) / (BASE_TILE * 1.2), 1);
+        paintedQuad(c, [project(sx, z, 0), project(sx, z1, 0), project(sx, z1, h), project(sx, z, h)], look.flat.blocks, look.blocks, z, world / STEP_TILE, 0, (z1 - z) / STEP_TILE, h / STEP_TILE, .1);
+        const b = Math.min(band, h);
+        if (b > .05) paintedQuad(c, [project(sx, z, 0), project(sx, z1, 0), project(sx, z1, b), project(sx, z, b)], look.flat.base, look.base, z, world / (BASE_TILE * 1.2), 0, (z1 - z) / (BASE_TILE * 1.2), 1);
       }
-      paintedQuad(c, [project(x0, z, h), project(x1, z, h), project(x1, z1, h1), project(x0, z1, h1)], look.flat.rock, MID_TOP[setting], z, 0, world / STEP_TILE, across, (z1 - z) / STEP_TILE);
-      if (decorReady()) for (const sx of [x0, x1]) { const a = project(sx, z, h), b = project(sx, z1, h1); c.strokeStyle = 'rgba(255,240,205,.95)'; c.lineWidth = Math.max(1.5, a.s * .12); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
-      const below = ledgeHeight(g, l.lane, world - .01);
-      if (h > below + .05) {
-        paintedQuad(c, [project(x0, z, below), project(x1, z, below), project(x1, z, h), project(x0, z, h)], look.flat.blocks, look.blocks, z, 0, 0, across, (h - below) / STEP_TILE);
-        if (decorReady()) { const a = project(x0, z, h), b = project(x1, z, h); c.strokeStyle = 'rgba(255,240,205,.95)'; c.lineWidth = Math.max(1.5, a.s * .12); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
-      }
+      paintedQuad(c, [project(x0, z, h), project(x1, z, h), project(x1, z1, h), project(x0, z1, h)], look.flat.rock, MID_TOP[setting], z, 0, world / STEP_TILE, across, (z1 - z) / STEP_TILE);
+      if (decorReady()) for (const sx of [x0, x1]) { const a = project(sx, z, h), b = project(sx, z1, h); c.strokeStyle = 'rgba(255,240,205,.95)'; c.lineWidth = Math.max(1.5, a.s * .12); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
+      const below = i > 0 ? stairHs[i - 1] : from > NEAR ? 0 : h;
+      if (h > below + .05) paintedQuad(c, [project(x0, z, below), project(x1, z, below), project(x1, z, h), project(x0, z, h)], look.flat.blocks, look.blocks, z, 0, 0, across, (h - below) / STEP_TILE);
+      if (decorReady() && Math.abs(h - below) > .05) { const edge = Math.max(h, below), a = project(x0, z, edge), b = project(x1, z, edge); c.strokeStyle = 'rgba(255,240,205,.95)'; c.lineWidth = Math.max(1.5, a.s * .12); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
     }
   }
   function platforms(c: CanvasRenderingContext2D, g: BennyRun): void {
@@ -1132,8 +1162,11 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       const n = lanesAt(g, p.from), x = (p.lane - (n - 1) / 2) * LANE_WIDTH, x0 = x - LANE_WIDTH * .47, x1 = x + LANE_WIDTH * .47;
       const look = paintedLook(settingAt(g, p.from)), stone = STEP_SIDE[settingAt(g, p.from)], across = (x1 - x0) / DECK_TILE;
       // Its shadow on the road beside it, then far to near: its stone sides (the one facing the middle shows) and its deck of planks.
-      for (const [sx, dx] of [[x0, -.5], [x1, .5]] as const) quad(c, [project(sx, from, 0), project(sx + dx, from, 0), project(sx + dx, to, 0), project(sx, to, 0)], 'rgba(0,0,0,.22)');
-      const zs: number[] = []; for (let z = from; z < to; z += z < 25 ? 1 : 3) zs.push(z); zs.push(to);
+      // (Along the road's bend since 30 Nov., like the platform: one straight quad slid over the road beside it as Benny ran on it.)
+      for (const [sx, dx] of [[x0, -.5], [x1, .5]] as const) sideShadow(c, sx, dx, from, to, 'rgba(0,0,0,.22)');
+      // (Its pieces cut at fixed places on the road, like the stairs: they no longer slide along under Benny.)
+      const zs = stairZs; zs.length = 0; zs.push(from);
+      for (let z = from; z < to;) { const every = z < 25 ? 1 : 3; z = Math.min(to, Math.max(z + 1e-3, (Math.floor((g.distance + z) / every + 1e-9) + 1) * every - g.distance)); zs.push(z); }
       for (let i = zs.length - 2; i >= 0; i--) {
         const z = zs[i], z1 = zs[i + 1], world = g.distance + z;
         for (const [sx, dx] of [[x0, -1], [x1, 1]] as const) if (dx * (sx + bendAt(z) - camX) < 0)
@@ -1142,10 +1175,51 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       }
       // Its front facing Benny: stone, then dark edges along the top so its height reads from behind.
       if (p.from - g.distance > NEAR) paintedQuad(c, [project(x0, from, 0), project(x1, from, 0), project(x1, from, top), project(x0, from, top)], look.wallOff, stone, from, 0, 0, (x1 - x0) / STEP_TILE, top / STEP_TILE);
-      c.strokeStyle = 'rgba(40,24,12,.75)';
-      for (const sx of [x0, x1]) { const a = project(sx, from, top), e = project(sx, to, top); c.lineWidth = Math.max(1.5, a.s * .09); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(e.x, e.y); c.stroke(); }
-      { const a = project(x0, from, top), b = project(x1, from, top); c.lineWidth = Math.max(1.5, a.s * .09); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
+      // The dark edges: a band 9 cm wide laid along each side of the deck, thinner with the distance like the deck, along the bend.
+      // (Until 30 Nov. a line from end to end, as thick everywhere as at its near end: once the platform's start had passed the
+      // camera, Benny on it, that end was at the lens and the line some hundred pixels wide, a dark band over the deck that swung
+      // about as she ran — the « shadow » moving over every platform.)
+      for (const sx of [x0, x1]) deckEdge(c, sx, top, zs, 'rgba(40,24,12,.75)');
+      if (p.from - g.distance > NEAR) { const a = project(x0, from, top), b = project(x1, from, top); c.strokeStyle = 'rgba(40,24,12,.75)'; c.lineWidth = Math.max(1.5, a.s * .09); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
     }
+  }
+  /** The row of pillars across the whole road ahead (its distance on the road, -1 if none), looked for ten times a second. */
+  function rowAcross(g: BennyRun): number {
+    if (g.at < rowLookedAt || g.at - rowLookedAt >= 100 || (rowAhead >= 0 && rowAhead < g.distance)) { rowLookedAt = g.at; rowAhead = fullPillarRow(g); }
+    return rowAhead;
+  }
+  /**
+   * A row of pillars across the whole road coming (owner, 30 Nov.: « il faut courir sur un mur pour les esquiver. C'est bien mais il
+   * faut que le game design le montre »): the wall to run on beside it lights up, a warm glow beating gently over its face on the
+   * last 22 m before the row, and painted arrows climb it, tipped towards it; the coins on it lead the way. Not once she is on a
+   * wall, flying or charging. Creates nothing.
+   */
+  function wallCue(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
+    if (g.wall || powerActive(g, 'flight') || powerActive(g, 'dash') || g.over) return;
+    const row = rowAcross(g), ahead = row - g.distance; if (row < 0 || ahead < 1) return;
+    const shown = Math.min(1, (WALL_CUE_FROM - ahead) / 10) * (1 - hazeAt(ahead)); if (shown <= .02) return;
+    const beat = .5 + .5 * Math.sin(now / 150), high = RUN_SIDES.wall.high, horizon = height * HORIZON, eye = cameraHeight() + camUp;
+    for (const w of g.walls) {
+      if (!w.runnable || w.void || w.to <= row - 22 || w.from > row + 1) continue;
+      const dir = w.side === 'left' ? -1 : 1, from = Math.max(.5, w.from - g.distance, ahead - 22), to = Math.min(FAR, w.to - g.distance, ahead + 1); if (to <= from) continue;
+      // The glow over the wall's face, from its foot to its top (the face stands at the road's edge, `wallXAt` m across).
+      c.globalAlpha = shown * (.22 + .2 * beat); c.fillStyle = '#ffe58a'; c.beginPath();
+      for (let z = from; ; z = Math.min(to, z + 2)) { const x = screenX(dir * wallXAt(g, z), z), y = horizon + eye * scaleAt(z); if (z === from) c.moveTo(x, y); else c.lineTo(x, y); if (z >= to) break; }
+      for (let z = to; ; z = Math.max(from, z - 2)) { c.lineTo(screenX(dir * wallXAt(g, z), z), horizon + (eye - high) * scaleAt(z)); if (z <= from) break; }
+      c.closePath(); c.fill();
+      // Its top edge, bright.
+      c.globalAlpha = shown * (.55 + .35 * beat); c.strokeStyle = '#fff4c2'; c.lineWidth = 3; c.beginPath();
+      for (let z = from; ; z = Math.min(to, z + 2)) { const x = screenX(dir * wallXAt(g, z), z), y = horizon + (eye - high) * scaleAt(z); if (z === from) c.moveTo(x, y); else c.lineTo(x, y); if (z >= to) break; }
+      c.stroke();
+      // Three arrows climbing the face, one after the other, tipped towards the wall.
+      for (let i = 0; i < 3; i++) {
+        const z = ahead - 5 - i * 6; if (z < from || z > to) continue;
+        const rise = (now / 900 + i / 3) % 1, size = Math.min(90, Math.max(26, scaleAt(z) * 1.5));
+        c.globalAlpha = shown * Math.sin(Math.PI * rise);
+        sprite(c, 'obstacles', 'arrow-up', screenX(dir * (wallXAt(g, z) - .5), z), horizon + (eye - .6 - rise * high * .55) * scaleAt(z), size, dir * .5);
+      }
+    }
+    c.globalAlpha = 1;
   }
   /** The wind as a gust comes and blows: white streaks across the path, the way it blows. */
   function wind(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
@@ -1191,9 +1265,11 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     // (16 Nov., obstacles in volume, read from 40 m: as wide as a lane, the barrier and the boulders up to Benny's knees and more, under
     // a jump's top (1.4 m); the beam a thick log whose underside stays where it stops her (1.1 m up); the springboard a board on its
     // spring. Only their drawing: the rules keep their sizes in bennyRun.ts.)
-    pot: {colour: '#c96b3a', w: 1.3, h: 1.3, round: true}, barrier: {colour: '#7a5a3a', w: 2.1, h: 1, label: 'saute'},
+    // (30 Nov., owner: « ça doit être clair » — the fence low and solid down to the road, the log under a tall gable, the pillar much
+    // taller: OBSTACLE_HIGH.)
+    pot: {colour: '#c96b3a', w: 1.3, h: 1.3, round: true}, barrier: {colour: '#7a5a3a', w: 2.1, h: OBSTACLE_HIGH.barrier, label: 'saute'},
     spring: {colour: '#4fb06a', w: 1.7, h: 1, label: 'tremplin'},
-    beam: {colour: '#7a5a3a', w: 2.1, h: .6, up: 1.1, label: 'roulade'}, pillar: {colour: '#8a8a8a', w: 1.9, h: 3.6},
+    beam: {colour: '#7a5a3a', w: 2.1, h: OBSTACLE_HIGH.beamLog, up: OBSTACLE_HIGH.beamUnder, label: 'roulade'}, pillar: {colour: '#8a8a8a', w: 1.9, h: OBSTACLE_HIGH.pillar},
     dragonnet: {colour: '#8e3a5a', w: 1.75, h: 1.3, round: true}, chest: {colour: '#6e3b2e', w: 1.8, h: 1.25},
     ember: {colour: '#ff9a2a', w: 1.4, h: 1.4, up: .4, round: true},
     flyer: {colour: '#7b4fc9', w: 1.35, h: 1.2, round: true},
@@ -1217,7 +1293,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     // The little flying monster hovers at a jump's height over the road (it is struck only by jumping through it).
     // Things on the road sit on its height here: stairs and a platform's top.
     const ground = e.kind === 'flyer' ? 0 : ledgeHeight(g, e.lane, e.z) + (platformAt(g, e.lane, e.z) ? BENNY_RUN.platformHeight : 0);
-    let up = e.kind === 'flyer' ? BENNY_RUN.flyerHeight + .5 + Math.sin(g.at / 180 + e.id) * .08 : ground + (e.up ?? shape.up ?? 0);
+    let up = e.kind === 'flyer' ? BENNY_RUN.flyerHeight + .5 + Math.sin(g.at / 180 + e.id) * .08 : standHeight(ground, e.up, shape.up ?? 0);
     // The magnet: the coins of the other lanes fly over to Benny in her last metres before them.
     if (e.kind === 'coin' && e.lane !== g.lane && powerActive(g, 'magnet') && ahead < MAGNET_PULL) {
       const pull = (1 - Math.max(0, ahead) / MAGNET_PULL) ** 2; x += (laneX(viewLane) - x) * pull; up += .5 * Math.sin(Math.PI * pull);
@@ -1268,6 +1344,9 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       const arrow = e.cart ? 'side' : e.kind === 'beam' ? 'arrow-down' : e.kind === 'spring' ? null : 'arrow-up';
       const size = Math.min(96, Math.max(30, base.s * 1.1)), bob = Math.sin(g.at / 160 + e.id) * size * .12, top = base.y - h - size * .6 - bob;
       if (!arrow) {}
+      // The log's arrow on its gable, pointing down to the way under it (over the gable it would float far up).
+      else if (e.kind === 'beam') { const k = h / OBSTACLE_HIGH.beamLog, roof = project(x, ahead, ground).y - OBSTACLE_HIGH.beamRoof * k, pane = base.y - h - roof;
+        if (!sprite(c, 'obstacles', arrow, base.x, roof + pane * .55 + bob * .5, Math.min(size, Math.max(24, pane * .62)))) { c.fillStyle = '#fff'; c.font = `700 ${Math.round(Math.max(10, base.s * .28))}px system-ui`; c.textAlign = 'center'; c.fillText(label, base.x, roof - 4); } }
       else if (arrow === 'side') { if (sprite(c, 'obstacles', 'arrow-up', base.x - size * .5, top - size * .2, size * .75, -Math.PI / 2)) sprite(c, 'obstacles', 'arrow-up', base.x + size * .5, top - size * .2, size * .75, Math.PI / 2);
         else { c.fillStyle = '#fff'; c.font = `700 ${Math.round(Math.max(10, base.s * .28))}px system-ui`; c.textAlign = 'center'; c.fillText(label, base.x, base.y - h - 4); } }
       else if (!sprite(c, 'obstacles', arrow, base.x, top, size)) { c.fillStyle = '#fff'; c.font = `700 ${Math.round(Math.max(10, base.s * .28))}px system-ui`; c.textAlign = 'center'; c.fillText(label, base.x, base.y - h - 4); }
@@ -1292,6 +1371,30 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     // The blow landing: the creature flashes white for a moment (drawn again over itself, added: cheap on every browser).
     if (flash > 0) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.max(0, Math.min(1, fade)) * flash; thing(c, g, e); thing(c, g, e); c.globalCompositeOperation = 'source-over'; }
     vanishing = null; c.restore();
+  }
+  /** Boards closing a fence down to the road: `w` px wide, `high` px tall over its foot (`x`, `y`), in the painted wood's colours. */
+  function boards(c: CanvasRenderingContext2D, x: number, y: number, w: number, high: number): void {
+    const left = x - w / 2, line = Math.max(1, w * .02);
+    c.fillStyle = '#3a2110'; c.fillRect(left - line, y - high - line, w + line * 2, high + line);
+    c.fillStyle = '#7b4a25'; c.fillRect(left, y - high, w, high);
+    c.fillStyle = '#5a3418'; for (let k = 1; k < 6; k++) c.fillRect(left + w * k / 6 - line / 2, y - high, line, high);
+    c.fillStyle = 'rgba(30,14,6,.35)'; c.fillRect(left, y - high * .28, w, high * .28);
+  }
+  /** Over a log to roll under, `w` px wide, its top at `logTop`: its two posts going on up to `roof`, a gable of boards between them,
+   *  a beam across their tops (the painted wood's colours, dark outlines like the paintings'). Nothing created. */
+  function gable(c: CanvasRenderingContext2D, x: number, logTop: number, roof: number, w: number): void {
+    const tall = logTop - roof; if (tall <= 1) return;
+    const line = Math.max(1, w * .022), post = w * .12, inner = w * .37, beam = Math.max(2, tall * .14);
+    // The gable: boards side by side, a shade darker under the beam; then the posts and the beam across.
+    c.fillStyle = '#3a2110'; c.fillRect(x - inner - line, roof + beam * .5, inner * 2 + line * 2, tall - beam * .5 + 2);
+    c.fillStyle = '#8f5a2c'; c.fillRect(x - inner, roof + beam * .5, inner * 2, tall - beam * .5 + 2);
+    c.fillStyle = '#6a3f1d'; for (let k = 1; k < 5; k++) c.fillRect(x - inner + inner * 2 * k / 5 - line / 2, roof + beam, line, tall - beam);
+    c.fillStyle = 'rgba(30,14,6,.3)'; c.fillRect(x - inner, roof + beam, inner * 2, tall * .18);
+    for (const side of [-1, 1]) { const px = x + side * w * .385 - post / 2;
+      c.fillStyle = '#3a2110'; c.fillRect(px - line, roof - line, post + line * 2, tall + line + 2);
+      c.fillStyle = '#9a5a2a'; c.fillRect(px, roof, post, tall + 2); c.fillStyle = 'rgba(255,220,170,.25)'; c.fillRect(px, roof, post * .3, tall + 2); }
+    c.fillStyle = '#3a2110'; c.fillRect(x - w * .5 - line, roof - beam * .5 - line, w + line * 2, beam + line * 2);
+    c.fillStyle = '#a8612e'; c.fillRect(x - w * .5, roof - beam * .5, w, beam); c.fillStyle = 'rgba(255,220,170,.3)'; c.fillRect(x - w * .5, roof - beam * .5, w, beam * .3);
   }
   /** Shapes that say what each thing is, standing on (`x`, `y`), `w` × `h` px; false for those still drawn as a plain block. */
   function figure(c: CanvasRenderingContext2D, e: RunEntity, x: number, y: number, w: number, h: number, at: number, ground = y): boolean {
@@ -1379,7 +1482,9 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
         ellipse(x, y - h * 1.05, w * .36, h * 1.1, '#6f6258'); ellipse(x - w * .1, y - h * 1.4, w * .18, h * .5, '#8d8075');
         c.strokeStyle = '#4a3f37'; c.lineWidth = Math.max(1, w * .03); c.beginPath(); c.moveTo(x + w * .08, y - h * 1.7); c.lineTo(x + w * .16, y - h * 1.1); c.lineTo(x + w * .06, y - h * .6); c.stroke(); return true;
       } else {
-        // A wooden fence: two posts and two planks.
+        // A wooden fence: two posts and two planks, low (to jump), and closed down to the road by boards behind its planks (30 Nov.:
+        // no gap under it to roll through, since a roll does not pass it).
+        boards(c, x, y, w * .84, h * .95);
         if (fitted(c, 'objets', 'barrier', x, y, w, h * 1.15)) return true;
         c.fillStyle = '#5c3e24'; c.fillRect(x - w * .45, y - h, w * .08, h); c.fillRect(x + w * .37, y - h, w * .08, h);
         c.fillStyle = '#8a6440'; c.fillRect(x - w / 2, y - h * .9, w, h * .3); c.fillRect(x - w / 2, y - h * .45, w, h * .3); return true;
@@ -1391,6 +1496,9 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       }
       case 'beam': {
         // A log held up across the lane on two posts: roll under it. Painted: the log's top where the log is, its posts on the road.
+        // Over it since 30 Nov. (owner: « plus clair qu'on ne peut pas sauter au dessus »), its posts go on up to a tall gable of
+        // boards under a roof beam, far over a jump: a low doorway, the way on is under it.
+        gable(c, x, y - h, ground - OBSTACLE_HIGH.beamRoof * h / OBSTACLE_HIGH.beamLog, w);
         if (fitted(c, 'objets', 'beam', x, ground, w * 1.04, ground - (y - h))) return true;
         c.fillStyle = '#5c3e24'; c.fillRect(x - w * .48, y - h, w * .06, h * 3.4); c.fillRect(x + w * .42, y - h, w * .06, h * 3.4);
         c.fillStyle = '#8a6440'; c.fillRect(x - w / 2, y - h, w, h); ellipse(x + w / 2, y - h / 2, h * .25, h / 2, '#c49a6a');
@@ -1407,7 +1515,9 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
         for (let k = 0; k < 3; k++) { const a = at / 120 + k * 2.1 + e.id; ellipse(x + Math.sin(a) * half * 1.2, top - Math.abs(Math.cos(a)) * h * .15, half * .35, half * .35, k ? '#ff6a1a' : '#ffe36b'); }
         return true;
       } else {
-        if (fitted(c, 'objets', 'pillar', x, y, w * .95, h)) return true;
+        // (Half again as tall since 30 Nov., too tall to jump: two blocks of the painted pillar one on the other, the upper a little
+        // narrower, rather than one block stretched up.)
+        if (fitted(c, 'objets', 'pillar', x, y, w * .95, h * .54)) { fitted(c, 'objets', 'pillar', x, y - h * .47, w * .88, h * .53); return true; }
         c.fillStyle = '#8a8a8a'; c.fillRect(x - w * .4, y - h, w * .8, h);
         c.fillStyle = '#a4a4a4'; for (const k of [-.2, .1]) c.fillRect(x + k * w, y - h, w * .08, h);
         c.fillStyle = '#6e6e6e'; c.fillRect(x - w / 2, y - h, w, h * .08); c.fillRect(x - w / 2, y - h * .08, w, h * .08); return true;
@@ -1490,6 +1600,10 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   /** Benny's landings: when she last touched down (a squash and a puff of dust), and whether she was in the air last frame. */
   let landedAt = -1e9, wasUp = false, saidBlocked = false;
   /** Benny's height: on a wall, at her wall-run height (a bound from one wall to the other arcs over the gap). */
+  /** Off a springboard, in its bounce (the camera rises with her a little: the bounce goes over the tall pillars, 30 Nov.). */
+  const bouncing = (g: BennyRun) => inAir(g) && g.airUntil === g.bounceUntil && !g.pound;
+  /** High over the road (bounced over the pillars, or flying): what she passes over is drawn under her, never over her. */
+  const overAll = (g: BennyRun) => !g.wall && (powerActive(g, 'flight') || (bouncing(g) && runHeight(g) - floorHeight(g) > BENNY_RUN.overHeight));
   const bennyHeight = (g: BennyRun) => g.wall ? BENNY_RUN.wallRunHeight + Math.sin(leapArc * Math.PI) * 1.4 : runHeight(g);
   /** The void: Benny drops, and the Dragon rises from below in its catch pose, and she lands on its back. */
   function fallCatch(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
@@ -1737,7 +1851,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     { const to = g.wall ? (g.wall.side === 'left' ? -1 : 1) : 0; wallTilt += (to - wallTilt) * Math.min(1, dt * 9); if (Math.abs(wallTilt) < .002 && !to) wallTilt = 0; }
     // The blow's pending effects.
     if (pending.length) { const due = pending.filter(e => e.at <= now); pending = pending.filter(e => e.at > now); for (const e of due) e.run(); }
-    { const side = g.wall ? (g.wall.side === 'left' ? -1 : 1) : 0, toX = side ? laneX(side < 0 ? 0 : lanes - 1) * CAM_LANE : laneX(viewLane) * CAM_LANE, toUp = floorHeight(g) * .4;
+    { const side = g.wall ? (g.wall.side === 'left' ? -1 : 1) : 0, toX = side ? laneX(side < 0 ? 0 : lanes - 1) * CAM_LANE : laneX(viewLane) * CAM_LANE, toUp = floorHeight(g) * .4 + (bouncing(g) ? (runHeight(g) - floorHeight(g)) * .45 : 0);
       bend = BEND * (Math.sin(g.distance / 150) + .55 * Math.sin(g.distance / 67 + 1.3)) / 1.55;
       camX += (toX - camX) * Math.min(1, dt * 7); camUp += (toUp - camUp) * Math.min(1, dt * 4); }
     // Crossing from one wall to the other: a bound through the air.
@@ -1749,6 +1863,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     if (decorReady()) weather(c, g, now);
     speedLines(c, g, now);
     platforms(c, g); ledges(c, g);
+    wallCue(c, g, now);
     recordBanner(c, g);
     wind(c, g, now);
     const ahead = [...g.entities].sort((a, b) => b.z - a.z), arch = decorReady() ? gateNow(g) : null;
@@ -1769,8 +1884,12 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     for (const b of bits) { if (!b.frame) continue; const t = (now - b.at) / 1000, k = (now - b.at) / b.life; c.globalAlpha = Math.min(1, (1 - k) / (b.fade ?? .4));
       sprite(c, 'eclats', b.frame, b.x + b.vx * t, b.y + b.vy * t + (b.fall ?? 0) / 2 * t * t, b.size * (1 + (b.grow ?? 0) * k), (b.turn ?? 0) + (b.spin ?? 0) * t); }
     c.globalAlpha = 1;
+    // (Things she has just passed are drawn over her, nearer the camera; high over them, under her: a tall pillar passing beneath
+    // her bounce no longer hides her.)
+    const over = overAll(g);
+    if (over) for (const e of ahead) if (e.z - g.distance <= 0) thing(c, g, e);
     if (!ending) benny(c, g, now);
-    for (const e of ahead) if (e.z - g.distance <= 0) thing(c, g, e);
+    if (!over) for (const e of ahead) if (e.z - g.distance <= 0) thing(c, g, e);
     c.globalAlpha = 1;
     // Under the gate: its pillars go by on both sides, then a flash of the new world's light.
     if (arch && arch.z - g.distance <= 0) drawGate(c, g, arch);
@@ -2148,7 +2267,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     tips.clear(); words.clear(); comboShown = 0; livesLost = false; multShown = 1;
     slowLost = 0; slowUntil = 0; lastLoopAt = clock(); settingSince = -1e9; shownSetting = 'grotte'; gate = null;
     runBest = best; beaten = false; milestone = 0; metresBest = options.bestMetres?.() ?? 0; metresBeaten = false; score.classList.remove('benny-run-beaten');
-    settled = null; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
+    settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
     holesAnnounced = 0; lastHoleSeen = -1; geysersUp.clear(); rocksDown.clear(); ghosts = []; pounces = []; gustAt = null;
     inRun = true; stopped = false;
     hud(); word('Benny Rampage', WORD.big); frame(loop);

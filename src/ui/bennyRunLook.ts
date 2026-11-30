@@ -3,7 +3,7 @@
  * and timings, the camera's and the road's sizes, the decor and its sides, the fog, the skies and the arches, the run's words.
  * The screen itself (drawing, gestures, cards) is src/ui/BennyRunActivity.ts.
  */
-import {BENNY_RUN_SETTING_SHORT, type ChallengeKind, type RunPower, type RunSetting} from '../simulation/bennyRun';
+import {BENNY_RUN, BENNY_RUN_SETTING_SHORT, lanesAt, type BennyRun, type ChallengeKind, type RunPower, type RunSetting} from '../simulation/bennyRun';
 import {RUN_SIDES, type RunSidePicture} from '../config/bennyRunSides';
 /** The paintings' frames (scripts/prepare-benny-run-art.mjs): Benny's square stands her on its bottom, the Dragon's is centred on her body. */
 export type PaintedName = 'benny' | 'benny-moves' | 'benny-strike' | 'benny-roll' | AnimSheet | 'dragon' | 'creatures' | 'creatures-lave' | 'creatures-neige' | 'attaques' | 'chests' | 'objets' | 'pieces' | 'obstacles' | 'eclats';
@@ -258,3 +258,54 @@ export const SLOW_RATE = .35;
 export const CATCH_UP_MS = 100;
 export const HIT_STOP = 40, HIT_STOP_GAP = 400, SHAKES = {strike: {ms: 90, px: 3}, bump: {ms: 260, px: 9}, shock: {ms: 320, px: 11}} as const;
 export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+/**
+ * How tall the obstacles are drawn (m, before `GROW`), so that each one says at a glance how to get past it (owner, 30 Nov. 2026:
+ * « ça doit être clair qu'on ne peut pas sauter au dessus »): the fence to jump, low and solid down to the road (no gap to roll
+ * through); the log to roll under, its underside where it stops Benny, under a tall wooden gable that rises far over a jump; the
+ * stone pillar, too tall to jump, still under a springboard's bounce. Only their drawing: the rules keep theirs in bennyRun.ts.
+ */
+export const OBSTACLE_HIGH = {barrier: .85, beamUnder: 1.1, beamLog: .6, beamRoof: 3.6, pillar: 5.4} as const;
+/** How far ahead (m) a row of pillars across the whole road starts lighting up the wall to run on beside it. */
+export const WALL_CUE_FROM = 55;
+/** Said the first time in a run that a row of pillars bars the whole road (while she has not run on a wall yet). */
+export const WALL_ROW_TIP = 'Des piliers partout : glisse vers le mur pour courir dessus !';
+/**
+ * The nearest row of pillars ahead (`0` to `reach` m) that fills every lane of the road there (the way on is up a wall), as its
+ * distance on the road; -1 if none. Allocates nothing (it runs while the run is drawn).
+ */
+export function fullPillarRow(g: BennyRun, reach = WALL_CUE_FROM): number {
+  let found = -1;
+  for (const e of g.entities) {
+    if (e.kind !== 'pillar') continue;
+    const ahead = e.z - g.distance; if (ahead < 0 || ahead > reach || (found >= 0 && e.z >= found)) continue;
+    let lanes = 0; for (const o of g.entities) if (o.kind === 'pillar' && Math.abs(o.z - e.z) < .01) lanes++;
+    if (lanes >= lanesAt(g, e.z)) found = e.z;
+  }
+  return found;
+}
+/**
+ * Where a stretch of stairs is cut to be drawn, as distances ahead from `from` to `to` (its part on the screen): every edge of its
+ * steps and regular cuts on its treads, all fixed on the road, so that each piece is one flat tread at its true height. (Until 30 Nov.
+ * the cuts were counted from the camera once the stairs' start had passed it: the steps were drawn as slopes that slid under
+ * Benny's feet, and her shadow, at the height she really stands, moved up and down over them.) Fills `out` (reused: nothing is
+ * allocated) and returns it.
+ */
+export function stairCuts(l: {from: number; to: number; top: number}, distance: number, from: number, to: number, out: number[]): number[] {
+  out.length = 0; if (to <= from) return out;
+  const tread = BENNY_RUN.stairTread, run = Math.round(l.top / BENNY_RUN.stairRise) * tread, end = to + distance;
+  let w = from + distance; out.push(from);
+  while (w < end - 1e-6) {
+    const every = w - distance < 25 ? .5 : 1.5, up = w - l.from, down = l.to - w;
+    let next = (Math.floor(w / every + 1e-9) + 1) * every;
+    if (up < run) next = Math.min(next, l.from + (Math.floor(up / tread + 1e-9) + 1) * tread);
+    else if (down > run) next = Math.min(next, l.to - run);
+    else next = Math.min(next, l.to - (Math.ceil(down / tread - 1e-9) - 1) * tread);
+    w = Math.min(end, Math.max(next, w + 1e-4)); out.push(w - distance);
+  }
+  return out;
+}
+/** Where a thing stands, `ground` m being the height of what it stands on (stairs, a platform): its own height `up` (set by the
+ *  layout, measured from the road) if it has one, never under its usual height over that ground. (A coin laid over a platform was
+ *  drawn twice its height over it, its shadow far under it.) */
+export const standHeight = (ground: number, up: number | undefined, usual: number) => up === undefined ? ground + usual : Math.max(up, ground + usual);

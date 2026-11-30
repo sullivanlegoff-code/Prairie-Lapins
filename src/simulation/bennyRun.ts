@@ -41,8 +41,10 @@ export const BENNY_RUN = {
   rollChainMs: 550, poundMs: 120, poundReach: 4,
   /** Height above which Benny clears a low thing (a barrier, a pot). */
   clearHeight: .5,
-  /** A springboard: a bounce `springHeight` m high lasting `springMs`; above `overHeight` m everything on the road passes beneath. */
-  springHeight: 3.6, springMs: 1300, overHeight: 2.4,
+  /** A springboard: a bounce `springHeight` m high lasting `springMs`; above `overHeight` m everything on the road passes beneath.
+   * (6 m since 30 Nov., was 3.6: the stone pillars are drawn 5.4 m tall to read as too tall to jump, and the bounce still clears
+   * them in the picture; the same time in the air.) */
+  springHeight: 6, springMs: 1300, overHeight: 2.4,
   /** Benny's height when running on a wall; a ground charge from `shockHeight` m or more sends a shock wave from `shockBehind` m
    * behind her to `shockReach` m ahead, in every lane. */
   wallRunHeight: 1.8, shockHeight: 1.6, shockBehind: 1.5, shockReach: 6,
