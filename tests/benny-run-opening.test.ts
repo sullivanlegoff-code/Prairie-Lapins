@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountBennyRunActivity} from '../src/ui/BennyRunActivity';
-import {HOARD, OPENING, OPENING_CUES, OPENING_M, OPENING_MS, SNEAK_M, newOpeningShot, openingShot, type OpeningShotName} from '../src/ui/bennyRunOpening';
+import {BACK_LEAD_MS, HOARD, HOP_UP, OPENING, OPENING_CUES, OPENING_M, OPENING_MS, SNEAK_M, newOpeningShot, openingShot, type OpeningShotName} from '../src/ui/bennyRunOpening';
 import {BENNY_RUN, dragonVisible} from '../src/simulation/bennyRun';
 import RUN_ART from '../src/config/bennyRunArt.json';
 
@@ -31,20 +31,35 @@ describe('the opening scene’s timeline', () => {
   it('tells the story: asleep, the theft from behind the hoard, the waking, the roar, the take-off', () => {
     const at = (t: number) => openingShot(t);
     expect(at(100)).toMatchObject({dragon: 'sleep', eyesShut: true, sheet: 'benny-actions2', frame: 'crouch'}); expect(at(100).lift).toBeGreaterThan(1);
+    // On tiptoe (1 Dec.): crouched all the way, little careful hops with a pause between two (still, on the ground).
+    let hopped = 0, paused = 0;
+    for (let t = OPENING.wideTo; t < OPENING.sneakTo; t += 10) { const s = at(t); expect(s.frame, `${t} ms`).toBe('crouch'); expect(s.hop).toBeLessThanOrEqual(HOP_UP + 1e-9);
+      if (s.hop > .05) hopped++; else if (s.speed === 0 && s.hop === 0) paused++; }
+    expect(hopped).toBeGreaterThan(20); expect(paused).toBeGreaterThan(20);
     // Benny stays behind the hoard (it is ahead of her on screen) until the getaway.
     for (let t = 0; t < OPENING.roarTo; t += 50) expect(HOARD.z - at(t).distance).toBeGreaterThan(3);
     expect(at(OPENING.hitAt + 20)).toMatchObject({sheet: 'benny-coup', frame: 'hit'});
     expect(at(OPENING.eyeAt + 50)).toMatchObject({dragon: 'wake', eyesShut: false, frame: 'bump'}); expect(at(OPENING.eyeAt + 50).alert).toBeGreaterThan(0);
+    // The roar: a quarter of a second mouth open on her hoard, the screen shaking; then the leap into the air, flying (« face »),
+    // hovering over her hoard, leaning towards Benny, her wings beating.
     const roar = at(OPENING.wakeTo + 150);
-    expect(roar).toMatchObject({dragon: 'roar', mouthOpen: true}); expect(roar.shake).toBeGreaterThan(8); expect(roar.veil).toBeGreaterThan(0); expect(roar.ring).toBeGreaterThanOrEqual(0);
-    expect(at(OPENING.liftAt + 600).dragon).toBe('rise'); expect(at(OPENING.liftAt + 600).up).toBeGreaterThan(1);
+    expect(roar).toMatchObject({dragon: 'roar', mouthOpen: true, flying: false}); expect(roar.shake).toBeGreaterThan(8); expect(roar.veil).toBeGreaterThan(0);
+    expect(OPENING.leapAt - OPENING.wakeTo).toBeLessThanOrEqual(300);
+    const hover = at(OPENING.leapAt + 300);
+    expect(hover).toMatchObject({dragon: 'hover', flying: true, mouthOpen: false}); expect(hover.up).toBeGreaterThan(1); expect(hover.lean).toBeLessThan(0); expect(hover.ring).toBeGreaterThanOrEqual(0);
+    const squashes = [0, 60, 120, 180, 240].map(d => at(OPENING.leapAt + 300 + d).squash); expect(Math.max(...squashes) - Math.min(...squashes)).toBeGreaterThan(.03);
+    // Flying off: up and to the right, coming nearer the camera, gone by `goneAt`; the run's Dragon already rising before the end.
+    const off = at(OPENING.liftAt + 600);
+    expect(off.dragon).toBe('rise'); expect(off.up).toBeGreaterThan(hover.up + 2); expect(off.drift).toBeGreaterThan(1); expect(off.follow).toBeGreaterThan(1);
+    expect(at(OPENING.goneAt).alpha).toBe(0); expect(at(OPENING.goneAt - 200).alpha).toBe(1);
+    expect(at(OPENING_MS - BACK_LEAD_MS - 1).back).toBe(0); expect(OPENING_MS - BACK_LEAD_MS).toBeLessThan(OPENING.goneAt); expect(at(OPENING_MS).back).toBe(1);
     // Benny runs past the hoard during the getaway.
     expect(at(OPENING_MS).distance).toBeGreaterThan(HOARD.z + 3); expect(at(OPENING.roarTo).distance).toBe(SNEAK_M);
   });
   it('lets each moment happen once, in time order, and reuses the shot it is given', () => {
     const keys = OPENING_CUES.map(c => `${c.kind}${c.n}`);
     expect(new Set(keys).size).toBe(keys.length);
-    for (const kind of ['title', 'hit', 'eye', 'roar', 'scatter', 'flee', 'lift', 'run']) expect(OPENING_CUES.filter(c => c.kind === kind), kind).toHaveLength(1);
+    for (const kind of ['title', 'hit', 'eye', 'roar', 'leap', 'flee', 'lift', 'run']) expect(OPENING_CUES.filter(c => c.kind === kind), kind).toHaveLength(1);
     for (let i = 1; i < OPENING_CUES.length; i++) expect(OPENING_CUES[i].at).toBeGreaterThanOrEqual(OPENING_CUES[i - 1].at);
     expect(OPENING_CUES.every(c => c.at < OPENING_MS)).toBe(true);
     // Counted frame after frame, each cue comes due once.
@@ -154,6 +169,7 @@ describe('the opening scene on the run’s screen', () => {
       go(); step(OPENING_MS + 500);
       expect(activity.game!.at).toBeGreaterThan(activity.game!.startedAt);
       for (const part of ['dragon-v2-body', 'dragon-v2-wing', 'dragon-v2-mouth-open-body', 'dragon-evolution-eyes-closed']) expect([...drawn].some(url => url.endsWith(`/${part}.webp`)), part).toBe(true);
+      expect([...drawn].some(url => url.endsWith('assets/benny-run/dragon.webp'))).toBe(true); // Flying: the run's « face », then its back.
       activity.dispose();
     } finally { Object.defineProperty(HTMLImageElement.prototype, 'src', source); }
     // And without any picture.

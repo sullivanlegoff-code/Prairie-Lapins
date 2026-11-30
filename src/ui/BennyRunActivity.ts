@@ -14,7 +14,7 @@ import {LABORATORY_BUILD} from '../config/runtime';
 import {LEGENDARY_EVOLVED_PARTS} from '../config/legendaryArt';
 import {rabbitBlinkArt} from '../config/rabbitBlinkArt';
 import {preferWebp} from '../display/webpTwins';
-import {HOARD, LOOT_FLY_MS, LOOT_GAP_MS, OPENING_CUES, OPENING_MS, newOpeningShot, openingShot, type OpeningCueKind} from './bennyRunOpening';
+import {BACK_LEAD_MS, HOARD, LOOT_FLY_MS, LOOT_GAP_MS, OPENING_CUES, OPENING_MS, newOpeningShot, openingShot, type OpeningCueKind} from './bennyRunOpening';
 
 // The run's tables (sizes, timings, decor, fog, words): src/ui/bennyRunLook.ts.
 import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, HOP_MS, HOP_HEIGHT, ROLL_TURN, GLIDE, WALL_TILT, WING_FPS, GALLOP_M,
@@ -1850,16 +1850,20 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     }
     if (drop > 0) c.restore();
   }
+  /** How long before the run's start its Dragon began rising from below (ms): she rises during the opening scene's last moment
+   *  (BACK_LEAD_MS), so that a Dragon is always on screen as the flying one leaves; 0 when the scene was skipped or not played. */
+  let backLead = 0;
   function dragon(c: CanvasRenderingContext2D, g: BennyRun): void {
     if (!dragonVisible(g)) return;
     // Behind Benny (between her and the camera), on her outer side, at the very bottom of the screen (the close camera: her head and wings rise into view, Benny stays in sight): she swoops in from below, then hovers.
-    const since = g.lastBumpAt === null ? g.at - g.startedAt : g.at - g.lastBumpAt, left = g.lastBumpAt === null ? BENNY_RUN.introMs : BENNY_RUN.dragonMs;
+    const lead = g.lastBumpAt === null ? backLead : 0, at = g.at + lead;
+    const since = g.lastBumpAt === null ? g.at - g.startedAt + lead : g.at - g.lastBumpAt, left = g.lastBumpAt === null ? BENNY_RUN.introMs : BENNY_RUN.dragonMs;
     const out = Math.min(1, since / 450, Math.max(0, (left - since) / 450));
     const side = viewLane > (lanes - 1) / 2 ? -1 : 1, x = laneX(viewLane) + side * 1.7, ahead = -4 - (1 - out) * 3;
-    const p = project(x, ahead, 1.1 + Math.sin(g.at / 260) * .15), size = .7 * p.s;
+    const p = project(x, ahead, 1.1 + Math.sin(at / 260) * .15), size = .7 * p.s;
     c.save(); c.globalAlpha = out;
     // Painted: her flight seen from behind, wings up then down.
-    if (art.dragon.ready) { paint(c, 'dragon', Math.floor(g.at / WING_BEAT) % 2 ? 'fly-2' : 'fly-1', p.x, p.y, size * 4.4); c.restore(); return; }
+    if (art.dragon.ready) { paint(c, 'dragon', Math.floor(at / WING_BEAT) % 2 ? 'fly-2' : 'fly-1', p.x, p.y, size * 4.4); c.restore(); return; }
     c.fillStyle = '#b58ad1';
     for (const dir of [-1, 1]) { c.beginPath(); c.moveTo(p.x + dir * size * .6, p.y); c.lineTo(p.x + dir * size * 1.6, p.y - size * .8 * Math.abs(Math.sin(g.at / 120))); c.lineTo(p.x + dir * size * .3, p.y - size * .3); c.fill(); }
     // Seen from behind: a tail swinging below, the body, a row of spines, the head with two horns (shapes until her painting).
@@ -1881,23 +1885,23 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   let opening: {at: number; played: number} | null = null;
   const shot = newOpeningShot(), filmShake = {at: 0, ms: 1e6, px: 0};
   /** Where the hoard and the Dragon's head are on screen this frame (for the sprays, the « z » and the « ! »), its scale (px/m). */
-  const spot = {x: 0, y: 0, k: 0, headX: 0, headY: 0, noseX: 0, noseY: 0, seen: false};
+  const spot = {x: 0, y: 0, k: 0, dk: 0, headX: 0, headY: 0, noseX: 0, noseY: 0, seen: false};
   /** When the spray of coins flew from the heap (screen clock; -1 not yet), and from where; the last stride that puffed dust. */
   let lootAt = -1, lootX = 0, lootY = 0, filmStride = -1;
   /** The spray's coins: each one's lean sideways and height of arc (px), set once. */
   const LOOT_N = 14, lootSide = Array.from({length: LOOT_N}, (_, i) => ((i * 47) % 13 - 6) * 11), lootArc = Array.from({length: LOOT_N}, (_, i) => 70 + (i * 29) % 60);
   const SPIN_FRAMES = ['spin-1', 'spin-2', 'spin-3', 'spin-4', 'spin-5', 'spin-6', 'spin-7', 'spin-8'] as const;
-  /** The hoard, around HOARD (m: across, along, up, wide): coins behind her, the Dragon sitting on it, two chests, a golden pot and a
-   *  heap of coins in front; drawn from the farthest. */
+  /** The hoard, around HOARD (m: across, along, up, wide, at HOARD.scale): coins behind her, the Dragon sitting on it, two chests,
+   *  a golden pot and a heap of coins in front; drawn from the farthest. */
   type HoardBit = {kind: 'coin' | 'chest' | 'pot' | 'dragon'; dx: number; dz: number; up: number; w: number};
   const HOARD_BITS: readonly HoardBit[] = ([
     ...[-.95, -.5, .45, .95].map((dx): HoardBit => ({kind: 'coin', dx, dz: .55, up: 0, w: .42})),
     {kind: 'dragon', dx: .2, dz: .15, up: 0, w: 0},
-    {kind: 'chest', dx: 1.35, dz: -.1, up: 0, w: .95}, {kind: 'chest', dx: -1.5, dz: -.35, up: 0, w: 1},
+    {kind: 'chest', dx: 1.3, dz: -.1, up: 0, w: .95}, {kind: 'chest', dx: -1.25, dz: -.35, up: 0, w: 1},
     ...[0, 1, 2].flatMap(row => Array.from({length: 5 - row}, (_, i): HoardBit => ({kind: 'coin', dx: (i - (4 - row) / 2) * .4, dz: -.6 - row * .02, up: row * .19, w: .42}))),
-    {kind: 'pot', dx: -.6, dz: -.95, up: 0, w: .75},
+    {kind: 'pot', dx: -.5, dz: -.95, up: 0, w: .75},
     ...[-1.15, .15, .85].map((dx): HoardBit => ({kind: 'coin', dx, dz: -1.25, up: 0, w: .36})),
-  ] as HoardBit[]).sort((a, b) => b.dz - a.dz || a.up - b.up);
+  ] as HoardBit[]).map(b => ({...b, dx: b.dx * HOARD.scale, dz: b.dz * HOARD.scale, up: b.up * HOARD.scale, w: b.w * HOARD.scale})).sort((a, b) => b.dz - a.dz || a.up - b.up);
   /** The glints on the hoard (m from it: across, up), twinkling one after the other. */
   const GLINTS: readonly (readonly [number, number])[] = [[-.7, .45], [.5, .7], [-1.4, .9], [1.2, 1.05], [-.1, .2], [.95, .3]];
   const groundY = (ahead: number, up: number) => height * HORIZON + (cameraHeight() + camUp - up) * scaleAt(ahead);
@@ -1906,10 +1910,10 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   /** The hoard and its Dragon, `ahead` m in front of Benny. */
   function hoard(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
     const ahead = HOARD.z - g.distance; spot.seen = false;
-    if (ahead <= NEAR) { if (HOARD.z + shot.follow - g.distance > NEAR) lairDragon(c, g); return; }
+    if (ahead <= NEAR) return;
     const k = scaleAt(ahead); spot.x = screenX(HOARD.x, ahead); spot.y = groundY(ahead, 0); spot.k = k; spot.seen = true;
     // Its shadow on the ground, then each piece from the farthest.
-    c.globalAlpha = .22; c.fillStyle = '#2a1a0c'; c.beginPath(); c.ellipse(spot.x, spot.y, 2.3 * k, .45 * k, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
+    c.globalAlpha = .22; c.fillStyle = '#2a1a0c'; c.beginPath(); c.ellipse(spot.x, spot.y, 2.3 * HOARD.scale * k, .45 * HOARD.scale * k, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
     for (let i = 0; i < HOARD_BITS.length; i++) {
       const b = HOARD_BITS[i], a = ahead + b.dz, x = screenX(HOARD.x + b.dx, a), y = groundY(a, b.up), s = scaleAt(a);
       if (b.kind === 'dragon') { lairDragon(c, g); continue; }
@@ -1922,7 +1926,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     // Golden glints over it while it is whole.
     if (shot.dragon === 'sleep' || shot.dragon === 'wake') for (let i = 0; i < GLINTS.length; i++) {
       const p = ((now / 1100 + i * .29) % 1), a = Math.sin(p * Math.PI); if (a < .05) continue;
-      c.globalAlpha = a * .9; sprite(c, 'eclats', i % 2 ? 'spark' : 'star', spot.x + GLINTS[i][0] * k, spot.y - GLINTS[i][1] * k, (.28 + .2 * a) * k, now / 700 + i);
+      c.globalAlpha = a * .9; sprite(c, 'eclats', i % 2 ? 'spark' : 'star', spot.x + GLINTS[i][0] * HOARD.scale * k, spot.y - GLINTS[i][1] * HOARD.scale * k, (.28 + .2 * a) * HOARD.scale * k, now / 700 + i);
     }
     c.globalAlpha = 1;
     // The rings of dust of the roar, spreading on the ground from the hoard.
@@ -1933,15 +1937,13 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     }
     c.globalAlpha = 1;
   }
-  /** The island's Dragon (her own paintings), sitting on her hoard turned to the road (mirrored), then flying up off it. */
+  /** The island's Dragon (her own paintings), sitting on her hoard turned to the road (mirrored), until she leaps up. */
   function lairDragon(c: CanvasRenderingContext2D, g: BennyRun): void {
-    const body = lair[shot.mouthOpen && lair.mouth.ready ? 'mouth' : 'body'], image = body.image; if (!body.ready || !image || shot.alpha <= 0) return;
-    const ahead = HOARD.z + .15 + shot.follow - g.distance; if (ahead <= NEAR) return;
-    const k = scaleAt(ahead), iw = image.naturalWidth || 477, ih = image.naturalHeight || 449, x = screenX(HOARD.x + .2, ahead), y = groundY(ahead, HOARD.seat + shot.up);
+    if (shot.flying) return;
+    const body = lair[shot.mouthOpen && lair.mouth.ready ? 'mouth' : 'body'], image = body.image; if (!body.ready || !image) return;
+    const ahead = HOARD.z + .15 * HOARD.scale - g.distance; if (ahead <= NEAR) return;
+    const k = scaleAt(ahead), iw = image.naturalWidth || 477, ih = image.naturalHeight || 449, x = screenX(HOARD.x + .2 * HOARD.scale, ahead), y = groundY(ahead, HOARD.seat);
     const size = HOARD.high * k / ih, sx = size * (1 + (1 - shot.breath) * .6), sy = size * shot.breath;
-    // Flying: her shadow left on the ground, fainter the higher she is.
-    if (shot.up > 0) { c.globalAlpha = .2 * shot.alpha / (1 + shot.up); c.fillStyle = '#000'; c.beginPath(); c.ellipse(x, groundY(ahead, 0), 1.6 * k, .35 * k, 0, 0, Math.PI * 2); c.fill(); }
-    c.globalAlpha = shot.alpha;
     c.save(); c.translate(x, y); c.scale(-sx, sy); c.translate(-iw / 2, -ih * .985);
     // Her wing behind her, turning about its root; her body; her eyelids while she sleeps.
     const wing = lair.wing.image;
@@ -1949,16 +1951,29 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.drawImage(image, 0, 0, iw, ih);
     const lids = lair.lids.image;
     if (shot.eyesShut && !shot.mouthOpen && LAIR_LIDS && lair.lids.ready && lids) c.drawImage(lids, LAIR_LIDS.x, LAIR_LIDS.y, LAIR_LIDS.width, LAIR_LIDS.height);
-    c.restore(); c.globalAlpha = 1;
-    // (Mirrored: a point (px, py) of her painting is at x - (px - iw / 2) * sx.)
+    c.restore();
+    // (Mirrored: a point (px, py) of her painting is at x - (px - iw / 2) * sx; her nose's tip is at (468, 165).)
     spot.headX = x - (385 - iw / 2) * sx; spot.headY = y + (8 - ih * .985) * sy;
-    spot.noseX = x - (455 - iw / 2) * sx; spot.noseY = y + (150 - ih * .985) * sy;
+    spot.noseX = x - (468 - iw / 2) * sx; spot.noseY = y + (165 - ih * .985) * sy; spot.dk = k;
+  }
+  /** Flying (from her leap on): the run's Dragon seen from the front, wings spread, cross (« face »), over her hoard, her wing beat a
+   *  little squash, leaning towards Benny; then up and away past the top right, growing as she passes over the camera. */
+  function faceDragon(c: CanvasRenderingContext2D, g: BennyRun): void {
+    if (!shot.flying || shot.alpha <= 0 || !art.dragon.ready) return;
+    const ahead = HOARD.z + .15 * HOARD.scale + shot.follow - g.distance; if (ahead <= NEAR + .5) return;
+    const k = scaleAt(ahead), x = screenX(HOARD.x + .2 * HOARD.scale + shot.drift, ahead), y = groundY(ahead, HOARD.seat + HOARD.high * .5 + shot.up), side = HOARD.face * k;
+    // Her shadow on the ground under her, fainter the higher she flies.
+    c.globalAlpha = .25 * shot.alpha / (1 + shot.up * .5); c.fillStyle = '#000'; c.beginPath(); c.ellipse(x, groundY(ahead, 0), 1.5 * k, .32 * k, 0, 0, Math.PI * 2); c.fill();
+    c.globalAlpha = shot.alpha;
+    c.save(); c.translate(x, y); c.rotate(shot.lean); c.scale(1 + (1 - shot.squash) * .5, shot.squash);
+    paint(c, 'dragon', 'face', 0, 0, side);
+    c.restore(); c.globalAlpha = 1;
   }
   /** Benny in the scene: her picture of the moment on her feet, her shadow. */
   function filmBenny(c: CanvasRenderingContext2D, g: BennyRun): void {
-    const s = scaleAt(0) * BENNY_SIZE, x = filmBennyX(), y = groundY(0, 0);
-    c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x, y, s * .44, s * .12, 0, 0, Math.PI * 2); c.fill();
-    paint(c, shot.sheet, shot.frame, x, y, s * PAINTED_BENNY, shot.mirror);
+    const s = scaleAt(0) * BENNY_SIZE, x = filmBennyX(), y = groundY(0, 0), hop = shot.hop / .16;
+    c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x, y, s * .44 * (1 - hop * .15), s * .12 * (1 - hop * .15), 0, 0, Math.PI * 2); c.fill();
+    paint(c, shot.sheet, shot.frame, x, groundY(0, shot.hop), s * PAINTED_BENNY, shot.mirror);
     // Galloping off: a puff of dust behind a paw every other stride (as in the run).
     const st = Math.floor(g.distance / 1.6);
     if (shot.sheet === 'benny-galop' && shot.speed > 3 && st !== filmStride && st % 2 === 0) dust(x + (st % 4 ? .25 : -.25) * scaleAt(0), y, s * .22, st % 4 ? 1 : -1, 1, 2.4);
@@ -1968,21 +1983,23 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   function scene(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
     if (HOARD.z - g.distance > 0) { hoard(c, g, now); filmBenny(c, g); }
     else { filmBenny(c, g); hoard(c, g, now); }
+    // Flying, she is high over them both.
+    faceDragon(c, g);
   }
   const Z_FONT = "28px 'Lilita One', 'Trebuchet MS', system-ui";
   /** The « z » of her sleep, rising from her nose, and the « ! » over her head as she wakes (drawn over everything). */
   function sceneMarks(c: CanvasRenderingContext2D, now: number): void {
     if (!lair.body.ready) return;
     c.font = Z_FONT; c.textAlign = 'center'; c.lineJoin = 'round'; c.strokeStyle = '#3b2a1a'; c.lineWidth = 5;
-    if (shot.snore > 0 && spot.k > 0) for (let i = 0; i < 3; i++) {
-      const p = (now / 1600 + i / 3) % 1, size = (.35 + .45 * p) * spot.k / 28;
-      c.globalAlpha = shot.snore * Math.min(1, p * 5) * (1 - p); c.fillStyle = '#ffffff';
-      c.save(); c.translate(spot.noseX - p * spot.k * .9 - Math.sin(p * 6 + i) * spot.k * .12, spot.noseY - p * spot.k * 1.5); c.scale(size, size); c.strokeText('z', 0, 0); c.fillText('z', 0, 0); c.restore();
+    if (shot.snore > 0 && spot.dk > 0 && !shot.flying) for (let i = 0; i < 3; i++) {
+      const p = (now / 1800 + i / 3) % 1, size = Math.max(18, (.5 + .8 * p) * spot.dk) / 28;
+      c.globalAlpha = shot.snore * Math.min(1, p * 8) * (1 - p) ** .8; c.fillStyle = '#ffffff';
+      c.save(); c.translate(spot.noseX - p * spot.dk * .8 - Math.sin(p * 5 + i) * spot.dk * .15, spot.noseY - p * spot.dk * 1.8); c.scale(size, size); c.strokeText('z', 0, 0); c.fillText('z', 0, 0); c.restore();
     }
-    if (shot.alert > 0) {
-      const pop = shot.alert < 1 ? shot.alert * 1.35 : 1, size = pop * spot.k * .9 / 28;
+    if (shot.alert > 0 && !shot.flying) {
+      const pop = shot.alert < 1 ? shot.alert * 1.35 : 1, size = pop * spot.dk * .9 / 28;
       c.globalAlpha = Math.min(1, shot.alert * 1.5); c.fillStyle = '#ffd23a';
-      c.save(); c.translate(spot.headX, spot.headY - spot.k * .25); c.scale(size, size); c.strokeText('!', 0, 0); c.fillText('!', 0, 0); c.restore();
+      c.save(); c.translate(spot.headX, spot.headY - spot.dk * .25); c.scale(size, size); c.strokeText('!', 0, 0); c.fillText('!', 0, 0); c.restore();
     }
     c.globalAlpha = 1;
   }
@@ -2022,16 +2039,16 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       }
       case 'coin': sound('coin', 1 + n * .1); break;
       case 'eye': sound('dodge', .55); break;
-      case 'roar':
-        sound('rumble', .6); sound('shock', .8); sound('bump', .5);
-        later(200, () => sound('rumble', .45)); later(380, () => sound('whoosh', .6));
+      case 'roar': sound('rumble', .6); sound('bump', .5); break;
+      case 'leap':
+        // She leaps off her hoard: a burst of dust, the heap scattered, her roar.
+        sound('shock', .8); sound('whoosh', .7); later(150, () => sound('rumble', .45)); later(400, () => sound('rumble', .4));
+        pieces(spot.x, spot.y - .3 * k, ['gold-1', 'gold-2', 'spark'], 16, 560, k * .32, {spread: .9, up: .5, fall: 1700, life: 800});
+        pieces(spot.x, spot.y - .2 * k, ['dust-big', 'dust-small'], 8, 260, k * 1.3, {spread: .7, up: .2, fall: -60, grow: 1, life: 700, spin: .8});
+        dust(spot.x - 1.8 * k, spot.y, k * 1.4, -1, 3); dust(spot.x + 1.8 * k, spot.y, k * 1.4, 1, 3);
         word('GRAOOOU !', WORD.big); break;
-      case 'scatter':
-        // The heap bursts: gold everywhere, dust to both sides.
-        pieces(spot.x, spot.y - .3 * k, ['gold-1', 'gold-2', 'spark'], 16, 520, k * .3, {spread: .9, up: .5, fall: 1700, life: 800});
-        dust(spot.x - 1.6 * k, spot.y, k * 1.1, -1, 3); dust(spot.x + 1.6 * k, spot.y, k * 1.1, 1, 3); break;
       case 'flee': sound('whoosh', 1.1); dust(bx - s * .2, by, s * .4, -1, 2); dust(bx + s * .2, by, s * .4, 1, 2); break;
-      case 'lift': sound('whoosh', .65); sound('rumble', 1.1); if (spot.seen) { dust(spot.x - 1.2 * k, spot.y, k * 1.2, -1, 3); dust(spot.x + 1.2 * k, spot.y, k * 1.2, 1, 3); } break;
+      case 'lift': sound('whoosh', .65); sound('rumble', 1.1); if (spot.seen) { dust(spot.x - 1.2 * k, spot.y, k * 1.2, -1, 2); dust(spot.x + 1.2 * k, spot.y, k * 1.2, 1, 2); } break;
       case 'run': word('Cours, Benny !', WORD.big); break;
     }
   }
@@ -2040,7 +2057,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     const g = game, o = opening; if (!g || !o) return false;
     const t = now - o.at;
     if (t >= OPENING_MS) { relay(false); return false; }
-    openingShot(t, shot); g.distance = shot.distance;
+    openingShot(t, shot); g.distance = shot.distance; backLead = shot.back * BACK_LEAD_MS;
     while (o.played < shot.cues) { const k = OPENING_CUES[o.played++]; cue(k.kind, k.n, now); }
     if (shot.shake > 0) { filmShake.at = now; filmShake.px = shot.shake; shake = filmShake; } else if (shake === filmShake) shake = null;
     lastLoopAt = now; watchFrames(now); notices();
@@ -2052,7 +2069,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   function relay(skipped: boolean): void {
     const g = game; if (!g || !opening) return;
     opening = null; hide(skip, true);
-    openingShot(OPENING_MS, shot); g.distance = shot.distance; viewLane = g.lane; laneSpeed = 0; lootAt = -1;
+    openingShot(OPENING_MS, shot); g.distance = shot.distance; viewLane = g.lane; laneSpeed = 0; lootAt = -1; backLead = skipped ? 0 : BACK_LEAD_MS;
     if (shake === filmShake) shake = null;
     slowLost += Math.max(0, gameTime() - g.at); lastLoopAt = clock();
     if (skipped) { camUp = 0; words.clear(); word('Cours, Benny !', WORD.big); }
@@ -2140,7 +2157,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.globalAlpha = 1;
     // Under the gate: its pillars go by on both sides, then a flash of the new world's light.
     if (arch && arch.z - g.distance <= 0) drawGate(c, g, arch);
-    if (!ending && !opening) dragon(c, g);
+    if (!ending && (!opening || shot.back > 0)) dragon(c, g);
     if (!ending) fallCatch(c, g, now);
     // Shards and sparkles.
     // Impact rings: a white circle that opens and fades where a strike lands.
@@ -2532,7 +2549,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     inRun = true; stopped = false;
     // The opening scene first (its title in its wide shot), unless a test starts straight in the run.
     const withScene = options.opening !== false;
-    opening = withScene ? {at: clock(), played: 0} : null; hide(skip, !withScene); lootAt = -1; filmStride = -1;
+    opening = withScene ? {at: clock(), played: 0} : null; hide(skip, !withScene); lootAt = -1; filmStride = -1; backLead = 0; spot.dk = 0;
     if (withScene) { openingShot(0, shot); camUp = shot.lift; }
     hud(); if (!withScene) word('Benny Rampage', WORD.big); frame(loop);
   }
