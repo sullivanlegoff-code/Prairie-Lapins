@@ -111,8 +111,15 @@ export const BENNY_RUN = {
    * difficulty). Benny walks them, without a jump, and takes a step sideways only when it is at most `stepMax` m high. */
   stairRise: .4, stairTread: 1.4, stairTop: 1.2, stepMax: .5,
   /** Things are laid out to `spawnAhead` m ahead (past the 90 m drawn, by a wall segment and the 25 m a pattern may make runnable before
-   *  it: a wall never changes once in sight), the first at `firstAt` m, then every `gapStart` m down to `gapMin` m. */
-  spawnAhead: 155, firstAt: 24, gapStart: 16, gapMin: 10,
+   *  it: a wall never changes once in sight), the first `firstAt` m past the calm start (see `calmLen`), then every `gapStart` m down
+   *  to `gapMin` m. */
+  spawnAhead: 155, firstAt: 8, gapStart: 16, gapMin: 10,
+  /** The calm start (owner, 30 Nov. 2026: « Benny cours une dizaine de mètres sans ennemi pour que le joueur rentre dans la course.
+   *  Il y a juste quelques pièces et des murs sur lesquels courir. Ensuite le jeu commence. »): the first `calmLen` m have no pattern
+   *  at all, only a few lines of coins and both walls to run on; the speed stays at `speedStart` and the ramp, the challenges, the
+   *  big moments and the settings wait until Benny is past it. 55 m (about 5 s at the start speed) rather than ten: ten metres would
+   *  not last a second. The tutorial's first step comes just past it too. */
+  calmLen: 55,
   /** Share of coin lines carrying a power, and how long each power lasts once picked up (the bubble lasts until a bump, at most this). */
   powerChance: .25, powers: {magnet: 8000, bubble: 20_000, double: 10_000, flight: 6000, dash: 3500},
   /** How high she flies with the Envol (m): over the tallest obstacles (the stone pillars, 5.4 m drawn, since 30 Nov.); it was 3 m
@@ -331,10 +338,13 @@ export interface BennyRun {
   events: RunEvent[];
   /** A jump asked for in the air, done on landing if it is still fresh. */
   queuedJumpUntil: number;
-  /** Where the speed ramp counts from (it waits during the tutorial). */
+  /** Where the speed ramp counts from (it waits during the calm start and the tutorial). */
   paceFrom: number;
-  /** The tutorial of the first run: the present step, and the things placed for it. */
-  tutorial: {step: number; ids: number[]; tries: number; struck: number} | null;
+  /** Where the calm start ends (m): `calmLen` at the start of a run (a test may set it to 0 to start straight in the game). */
+  calmTo: number;
+  /** The tutorial of the first run: the present step, and the things placed for it; `waiting` while its first step is not laid
+   *  yet (it is laid as Benny nears the end of the calm start, with its advice). */
+  tutorial: {step: number; ids: number[]; tries: number; struck: number; waiting?: boolean} | null;
 }
 
 /**
@@ -373,6 +383,11 @@ function placeTutorial(g: BennyRun): void {
 /** After a tick: a step passed moves on, a step missed is laid out again. */
 function followTutorial(g: BennyRun, events: RunEvent[]): void {
   const t = g.tutorial; if (!t) return;
+  // The first step waits for the end of the calm start: laid `TUTORIAL_AHEAD` m ahead, just past it, and its advice shown then.
+  if (t.waiting) {
+    if (g.distance + TUTORIAL_AHEAD < g.calmTo + C.firstAt) return;
+    t.waiting = false; placeTutorial(g); g.events.push({type: 'tutorial', step: TUTORIAL[t.step]}); return;
+  }
   const step = TUTORIAL[t.step], mine = (e: RunEntity) => t.ids.includes(e.id);
   const hurt = events.some(ev => (ev.type === 'bump' || ev.type === 'crash') && mine(ev.entity));
   const behind = g.entities.filter(mine).every(e => e.z < g.distance - 1);
@@ -399,16 +414,30 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
   const g: BennyRun = {
     seed: (seed >>> 0) || 1, startedAt: now, at: now, distance: 0, speed: C.speedStart, lanes, lane: Math.floor(lanes / 2), laneChangedAt: -Infinity, laneFrom: Math.floor(lanes / 2), rollHits: 0, kms: 0, baseLanes: lanes, zones: [], platforms: [], raised: null, ledges: [], pits: [], gusts: [], pace: 0, scoreBy: {grotte: 0, pont: 0, montagne: 0}, scored: 0,
     airFrom: 0, airUntil: 0, bounceUntil: -1, landHeight: 0, jumpFrom: 0, pound: false, poundFrom: 0, slideUntil: 0, wall: null,
-    entities: [], nextId: 1, nextSpawnZ: C.firstAt, walls: [], wallsTo: {left: 0, right: 0}, holes: [], fallFrom: null, overVoid: null, nextEdgeZ: C.edgeFrom, edge: null,
+    entities: [], nextId: 1, nextSpawnZ: C.calmLen + C.firstAt, walls: [], wallsTo: {left: 0, right: 0}, holes: [], fallFrom: null, overVoid: null, nextEdgeZ: C.edgeFrom, edge: null,
     setting: 'grotte', nextSettingAt: 0, moments: [], nextMomentAt: 0, lastMoment: null, upcoming: null, stumbleUntil: 0, lastBumpAt: null,
     active: null, score: 0, coins: 0, hearts: 0, pots: 0, goldPots: 0, foes: 0, wallRuns: 0, dodges: 0, leaps: 0, combo: 0, comboUntil: 0, bestCombo: 0,
     challenge: null, challengesDone: 0, nextChallengeAt: now + C.challengeFirstMs,
-    over: false, events: [], queuedJumpUntil: 0, paceFrom: now, tutorial: tutorial ? {step: 0, ids: [], tries: 0, struck: 0} : null,
+    over: false, events: [], queuedJumpUntil: 0, paceFrom: now, calmTo: C.calmLen, tutorial: tutorial ? {step: 0, ids: [], tries: 0, struck: 0, waiting: true} : null,
   };
   g.nextSettingAt = now + settingDelay(g); if (!C.worldsChange) g.nextSettingAt = Infinity;
+  layCalmStart(g);
   layWalls(g);
-  if (g.tutorial) { g.nextSpawnZ = Infinity; placeTutorial(g); g.events.push({type: 'tutorial', step: TUTORIAL[0]}); } else spawn(g);
+  // The tutorial's first step is laid at the end of the calm start (see followTutorial); the road otherwise waits for its end.
+  if (g.tutorial) g.nextSpawnZ = Infinity; else spawn(g);
   return g;
+}
+/** Whether Benny is still in the calm start of the run (no pattern, the speed at its start, the challenges and big moments waiting). */
+export const inCalmStart = (g: BennyRun) => g.distance < g.calmTo;
+/** The calm start: both walls runnable all along it (whole segments, so to 72 m), a short trail of wall coins on the left wall to
+ *  invite Benny up there, and two easy lines of coins in other lanes. No draw: the run's draws stay as they were. */
+function layCalmStart(g: BennyRun): void {
+  layWalls(g, g.calmTo);
+  for (const w of g.walls) if (w.from < g.calmTo) { w.runnable = true; w.void = false; }
+  const mid = g.lane, left = 0, right = g.lanes - 1;
+  for (let i = 0; i < 4; i++) add(g, 'coin', mid, 12 + i * 2);
+  for (let i = 0; i < 6; i++) add(g, 'wallCoin', wallLane(g, 'left'), 24 + i * 2);
+  for (let i = 0; i < 4; i++) add(g, 'coin', right === mid ? left : right, 40 + i * 2);
 }
 
 /** The setting at `z` (m along the road): the present one, or the next one past its start. */
@@ -1111,7 +1140,8 @@ function tick(g: BennyRun): void {
   // Falling: the drop, then the Dragon catches her and the run is over.
   if (g.fallFrom !== null) { if (g.at - g.fallFrom >= C.fallMs) { g.over = true; g.events.push({type: 'caught', entity: {id: 0, kind: 'hole', lane: g.lane, z: g.distance}}); } return; }
   const dt = C.step / 1000, eventsBefore = g.events.length;
-  if (g.tutorial) { g.paceFrom += C.step; g.nextSettingAt += C.step; g.nextChallengeAt += C.step; }
+  // The ramp, the settings, the challenges and the big moments (counted from `paceFrom`) wait during the calm start and the tutorial.
+  if (g.tutorial || inCalmStart(g)) { g.paceFrom += C.step; g.nextSettingAt += C.step; g.nextChallengeAt += C.step; }
   if (g.active && g.at >= g.active.until) { if (g.active.power === 'flight') landFromFlight(g); g.active = null; }
   if (g.combo >= C.seriesMin && g.comboUntil > 0 && g.at > g.comboUntil) {
     const points = g.combo * C.seriesPoints; g.score = Math.min(C.maxScore, g.score + points); g.events.push({type: 'series', length: g.combo, points});

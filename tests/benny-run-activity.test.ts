@@ -21,7 +21,9 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!;
     expect(g.tutorial).not.toBeNull();
-    // The tutorial's advice holds the tip label under the top bar.
+    // The calm start first (no advice yet), then the tutorial's advice holds the tip label under the top bar.
+    expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(true);
+    step(3500); expect(g.tutorial!.waiting).toBe(false);
     expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(false);
     key('ArrowLeft'); expect(g.lane).toBe(0);
     key('ArrowUp'); expect(sounds).toContain('jump');

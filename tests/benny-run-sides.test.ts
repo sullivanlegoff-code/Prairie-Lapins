@@ -28,8 +28,9 @@ describe('Benny Rampage: the sides of the road', () => {
     let segments = 0, runnable = 0;
     for (const seed of [3, 17, 2024]) {
       const {first, last} = road(seed);
-      // As laid (before a pattern makes the walls it needs runnable).
-      const laid = first.filter(w => !w.void);
+      // As laid (before a pattern makes the walls it needs runnable). The calm start makes both of its walls runnable on purpose
+      // (owner, 30 Nov.: « des murs sur lesquels courir »), like a pattern: left out here.
+      const laid = first.filter(w => !w.void && w.from >= C.calmLen);
       segments += laid.length; runnable += laid.filter(w => w.runnable).length;
       for (const w of laid.filter(w => w.runnable)) {
         expect(laid.some(o => o.runnable && o.side === w.side && o.to === w.from), `${seed} ${w.side} ${w.from}`).toBe(false);

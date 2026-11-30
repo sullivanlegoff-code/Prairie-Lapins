@@ -1,11 +1,12 @@
 import {describe, expect, it} from 'vitest';
-import {advanceBennyRun, BENNY_RUN as C, grantRunPower, isGoldenPot, challengeGoal, comboMultiplier, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents,
+import {advanceBennyRun, BENNY_RUN as C, grantRunPower, inCalmStart, isGoldenPot, challengeGoal, comboMultiplier, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents,
   type BennyRun, type RunEntity, type RunKind} from '../src/simulation/bennyRun';
 import {OBSTACLE_HIGH} from '../src/ui/bennyRunLook';
 
 /** A run with nothing laid out by chance: the test places what it needs, `z` metres ahead of Benny. */
 function quiet(seed = 7, lanes = 3): BennyRun {
-  const g = startBennyRun(0, seed, lanes); g.entities = []; g.nextSpawnZ = Infinity; g.nextSettingAt = Infinity; g.nextChallengeAt = Infinity;
+  // (No calm start either: the test is in the game at once, the speed ramp counting from the start.)
+  const g = startBennyRun(0, seed, lanes); g.entities = []; g.nextSpawnZ = Infinity; g.nextSettingAt = Infinity; g.nextChallengeAt = Infinity; g.calmTo = 0;
   for (const w of g.walls) w.runnable = true; g.wallsTo = {left: 1e9, right: 1e9}; g.walls.push({side: 'left', from: 0, to: 1e9, runnable: true}, {side: 'right', from: 0, to: 1e9, runnable: true});
   return g;
 }
@@ -276,7 +277,8 @@ describe('Benny Rampage rules', () => {
     expect(g.setting).toBe('grotte'); expect(g.upcoming).toBeNull(); expect(takeRunEvents(g).some(e => e.type === 'setting')).toBe(false);
   });
   it('changes the setting ahead of Benny when one is due (kept for later): it comes into sight, then she runs into it', () => {
-    const g = startBennyRun(0, 11); g.entities = []; g.nextSpawnZ = Infinity; g.lastBumpAt = null; g.nextSettingAt = g.at + 1000;
+    // (No calm start: the settings would wait for its end.)
+    const g = startBennyRun(0, 11); g.entities = []; g.nextSpawnZ = Infinity; g.lastBumpAt = null; g.calmTo = 0; g.nextSettingAt = g.at + 1000;
     run(g, g.nextSettingAt - g.at + 10);
     const next = g.upcoming!; expect(next.setting).not.toBe(g.setting); expect(next.z - g.distance).toBeCloseTo(C.settingAhead, 0);
     expect(settingAt(g, g.distance + 10)).toBe(g.setting); expect(settingAt(g, next.z + 1)).toBe(next.setting);
@@ -316,7 +318,13 @@ describe('Benny Rampage rules', () => {
     const g = startBennyRun(0, 7, 3, true); for (const w of g.walls) w.runnable = true;
     /** Runs until the step's thing is `at` m ahead (the nearest of them). */
     const until = (at: number) => { for (let i = 0; i < 2000 && g.entities.every(e => e.z - g.distance > at); i++) run(g, 10); };
-    expect(tutorialStep(g)).toBe('pot'); expect(g.entities).toHaveLength(1);
+    // The calm start first: only its coins on the road, no advice yet; the first step is laid just past it, with its advice.
+    expect(g.entities.every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true); expect(takeRunEvents(g).some(e => e.type === 'tutorial')).toBe(false);
+    for (let i = 0; i < 2000 && g.tutorial!.waiting; i++) run(g, 10);
+    expect(takeRunEvents(g)).toContainEqual({type: 'tutorial', step: 'pot'}); expect(g.distance).toBeLessThan(C.calmLen);
+    // (The calm start's coins taken away: `until` measures from the step's thing alone.)
+    g.entities = g.entities.filter(e => e.kind !== 'coin' && e.kind !== 'wallCoin');
+    expect(tutorialStep(g)).toBe('pot'); expect(g.entities).toHaveLength(1); expect(g.entities[0].z).toBeGreaterThan(C.calmLen);
     until(-2); run(g, 200); // Missed: it comes back.
     expect(takeRunEvents(g).some(e => e.type === 'tutorial' && e.again)).toBe(true); expect(tutorialStep(g)).toBe('pot');
     until(5); runInput(g, g.at, g.entities[0].lane < g.lane ? 'left' : 'right'); run(g, 20); expect(tutorialStep(g)).toBe('jump');
@@ -332,6 +340,34 @@ describe('Benny Rampage rules', () => {
     runInput(g, g.at, side); expect(g.wall).not.toBeNull(); run(g, 2500); // Climbing at once, the wall run lasts past the pillars.
     expect(g.tutorial).toBeNull(); expect(g.lastBumpAt).toBeNull(); expect(g.speed).toBeCloseTo(C.speedStart, 0);
     run(g, 3000); expect(g.entities.length).toBeGreaterThan(0); // The road fills up again.
+  });
+  it('starts calm (owner, 30 Nov.): only a few coins and both walls to run on before the first pattern', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = startBennyRun(0, seed * 7919);
+      expect(inCalmStart(g)).toBe(true);
+      const calm = g.entities.filter(e => e.z < C.calmLen);
+      expect(calm.every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true);
+      expect(calm.length).toBeGreaterThanOrEqual(8); expect(calm.some(e => e.kind === 'wallCoin')).toBe(true);
+      expect(new Set(calm.filter(e => e.kind === 'coin').map(e => e.lane)).size).toBeGreaterThanOrEqual(2);
+      expect(g.holes.concat(g.pits).every(h => h.from >= C.calmLen)).toBe(true); expect([...g.ledges, ...g.platforms].every(p => p.from >= C.calmLen)).toBe(true);
+      for (const side of ['left', 'right'] as const) for (let z = 0; z < C.calmLen; z += 2) expect(runnableAt(g, side, z)).toBe(true);
+      expect(g.entities.filter(e => e.kind !== 'coin' && e.kind !== 'wallCoin').every(e => e.z >= C.calmLen)).toBe(true);
+    }
+  });
+  it('keeps the start speed during the calm start, then speeds up; the first challenge and big moment wait for its end', () => {
+    const g = startBennyRun(0, 7); g.active = {power: 'flight', until: Infinity}; // (Over everything: only the pace is checked.)
+    let left = 0;
+    for (let i = 0; i < 2000 && inCalmStart(g); i++) { run(g, 10); if (inCalmStart(g)) expect(g.speed).toBe(C.speedStart); expect(g.challenge).toBeNull(); left = g.at; }
+    expect(inCalmStart(g)).toBe(false); expect(left).toBeGreaterThan(4000);
+    run(g, C.challengeFirstMs - 200); expect(g.challenge).toBeNull(); expect(g.moments).toHaveLength(0);
+    run(g, 400); expect(g.challenge).not.toBeNull();
+    run(g, 5000); expect(g.speed).toBeGreaterThan(C.speedStart + .2);
+  });
+  it('lays the tutorial’s first step just past the calm start', () => {
+    const g = startBennyRun(0, 3, 3, true);
+    expect(g.entities.every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true);
+    for (let i = 0; i < 2000 && g.tutorial!.waiting; i++) run(g, 10);
+    const pot = g.entities.find(e => e.kind === 'pot')!; expect(pot.z).toBeGreaterThan(C.calmLen); expect(g.speed).toBe(C.speedStart);
   });
   it('charges the ground from the air and breaks the pot ahead', () => {
     const g = quiet(); runInput(g, g.at, 'up'); run(g, 150);
@@ -831,18 +867,19 @@ describe('golden pots', () => {
   it('lays no Heart on the road once the run holds as many as it can keep (plan 1.2)', () => {
     // Hearts seen on the road during a long run (Benny kept clear of everything: only the road's layout matters here).
     const seen = (already: number) => {
-      const g = startBennyRun(0, 4242); g.hearts = already; const ids = new Set<number>();
+      const g = startBennyRun(0, 4242); g.hearts = already; const ids = new Set<number>(); let most = 0;
+      const count = () => { const on = g.entities.filter(e => e.kind === 'heart'); for (const e of on) ids.add(e.id); most = Math.max(most, g.hearts - already + on.length); };
       for (let t = 0; t < 240; t++) {
-        g.entities = g.entities.filter(e => { if (e.kind === 'heart') ids.add(e.id); return e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin'; });
+        count(); g.entities = g.entities.filter(e => e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin');
         run(g, 1000); if (g.over) break;
-        for (const e of g.entities) if (e.kind === 'heart') ids.add(e.id);
+        count();
       }
-      return {ids: ids.size, picked: g.hearts - already, over: g.over};
+      return {ids: ids.size, most, picked: g.hearts - already, over: g.over};
     };
     const free = seen(0);
     expect(free.ids).toBeGreaterThan(0);
-    // Seven already: at most one more on the road.
-    expect(seen(C.maxHeartsPerRun - 1).ids).toBeLessThanOrEqual(1);
+    // Seven already: at most one more, picked up or on the road, at any time (a Heart missed and left behind lets another come).
+    expect(seen(C.maxHeartsPerRun - 1).most).toBeLessThanOrEqual(1);
     // As many as a run keeps: none any more.
     expect(seen(C.maxHeartsPerRun).ids).toBe(0);
   });
