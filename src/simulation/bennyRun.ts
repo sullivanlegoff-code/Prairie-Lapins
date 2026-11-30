@@ -115,6 +115,9 @@ export const BENNY_RUN = {
   spawnAhead: 155, firstAt: 24, gapStart: 16, gapMin: 10,
   /** Share of coin lines carrying a power, and how long each power lasts once picked up (the bubble lasts until a bump, at most this). */
   powerChance: .25, powers: {magnet: 8000, bubble: 20_000, double: 10_000, flight: 6000, dash: 3500},
+  /** How high she flies with the Envol (m): over the tallest obstacles (the stone pillars, 5.4 m drawn, since 30 Nov.); it was 3 m
+   *  and she seemed to fly through them. Her sky road of coins is laid just above it. */
+  flightHeight: 6,
   /** The « Ruée »: Benny charges this much faster and smashes all in her lane (gaps leapt), a pillar or a fence worth `dashSmash` points. */
   dashSpeed: 1.4, dashSmash: 15,
   /** Share of the creatures that are little flying monsters, once the run is `flyerFrom` into its speed ramp. */
@@ -420,7 +423,7 @@ export const inAir = (g: BennyRun) => g.at < g.airUntil;
 export const sliding = (g: BennyRun) => g.at < g.slideUntil && !inAir(g);
 /** Benny's height above the road (m): a jump's arc, a quick drop when charging, high up while flying. */
 export function runHeight(g: BennyRun): number {
-  if (powerActive(g, 'flight')) return 3;
+  if (powerActive(g, 'flight')) return C.flightHeight;
   if (g.fallFrom !== null) return -C.fallDepth * Math.min(1, (g.at - g.fallFrom) / C.fallMs);
   return floorHeight(g) + airHeight(g);
 }
@@ -979,12 +982,13 @@ function skyTrail(g: BennyRun): void {
   let lane = g.lane;
   for (let t = .6, k = 0; t < C.powers.flight / 1000 - .4; t += .2, k++) {
     if (k > 0 && k % 6 === 0) lane = pick(g, laneList(g).filter(l => Math.abs(l - lane) === 1));
-    add(g, 'coin', lane, g.distance + g.speed * t, {up: 3.1, sky: true});
+    add(g, 'coin', lane, g.distance + g.speed * t, {up: C.flightHeight + .1, sky: true});
   }
 }
 /** The end of a flight: Benny glides down from its height, onto a clear spot (what stood just ahead of her is swept away). */
 function landFromFlight(g: BennyRun): void {
-  g.jumpFrom = 3; g.airFrom = g.at; g.airUntil = g.at + C.jumpMs * (1 + 3 / (2 * C.jumpHeight)); g.slideUntil = 0; g.pound = false;
+  // (From her flight's height, over as long as the glide from 3 m always took: the clear spot ahead stays the same.)
+  g.jumpFrom = C.flightHeight; g.airFrom = g.at; g.airUntil = g.at + C.jumpMs * (1 + 3 / (2 * C.jumpHeight)); g.slideUntil = 0; g.pound = false;
   const clear = g.distance + g.speed * (g.airUntil - g.at) / 1000 + 4;
   // The sky's coins she has not reached are gone with the flight.
   g.entities = g.entities.filter(e => !e.sky && (e.kind === 'coin' || e.kind === 'wallCoin' || e.kind === 'power' || e.z < g.distance || e.z > clear));
@@ -998,6 +1002,8 @@ function usePower(g: BennyRun, power: RunPower): void {
   if (power === 'flight') { g.wall = null; g.airUntil = 0; g.pound = false; g.slideUntil = 0; skyTrail(g); }
   g.events.push({type: 'power', power});
 }
+/** A power given at once, as if picked up on the road (the laboratory's captures only: `window.__bennyRun.power`). */
+export function grantRunPower(g: BennyRun, power: RunPower): void { usePower(g, power); }
 function bump(g: BennyRun, e: RunEntity): void {
   g.entities = g.entities.filter(o => o !== e);
   if (powerActive(g, 'bubble')) { g.active = null; g.events.push({type: 'shield', entity: e}); return; }

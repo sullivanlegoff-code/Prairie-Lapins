@@ -256,7 +256,7 @@ export type RunSound = 'strike' | 'pot' | 'coin' | 'bump' | 'jump' | 'roll' | 's
 export const SLOW_RATE = .35;
 /** The longest stretch of the run's time one frame may catch up (ms): past it, a stall of the page is let go. */
 export const CATCH_UP_MS = 100;
-export const HIT_STOP = 40, HIT_STOP_GAP = 400, SHAKES = {strike: {ms: 90, px: 3}, bump: {ms: 260, px: 9}, shock: {ms: 320, px: 11}} as const;
+export const HIT_STOP = 40, HIT_STOP_GAP = 400, SHAKES = {strike: {ms: 90, px: 3}, bump: {ms: 260, px: 9}, shock: {ms: 320, px: 11}, power: {ms: 220, px: 5}} as const;
 export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 /**

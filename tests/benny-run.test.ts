@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
-import {advanceBennyRun, BENNY_RUN as C, isGoldenPot, challengeGoal, comboMultiplier, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents,
+import {advanceBennyRun, BENNY_RUN as C, grantRunPower, isGoldenPot, challengeGoal, comboMultiplier, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents,
   type BennyRun, type RunEntity, type RunKind} from '../src/simulation/bennyRun';
+import {OBSTACLE_HIGH} from '../src/ui/bennyRunLook';
 
 /** A run with nothing laid out by chance: the test places what it needs, `z` metres ahead of Benny. */
 function quiet(seed = 7, lanes = 3): BennyRun {
@@ -729,6 +730,21 @@ describe('Benny Rampage rules', () => {
     run(g, 150); expect(g.active).toBeNull(); expect(runHeight(g)).toBeGreaterThan(2); expect(types(g)).toContain('landing');
     expect(g.entities.some(e => e.kind === 'pillar')).toBe(false); expect(g.entities.some(e => e.kind === 'coin')).toBe(true);
     run(g, 2000); expect(g.lastBumpAt).toBeNull(); expect(runHeight(g)).toBe(0);
+  });
+  it('flies over the tallest obstacles drawn (the stone pillars), her sky road of coins just above her (30 Nov.)', () => {
+    const g = quiet(); run(g, C.introMs); place(g, 'power', 1, 2, {power: 'flight'}); run(g, 300);
+    expect(runHeight(g)).toBe(C.flightHeight); expect(C.flightHeight).toBeGreaterThan(OBSTACLE_HIGH.pillar);
+    const sky = g.entities.filter(e => e.sky); expect(sky.length).toBeGreaterThan(0);
+    for (const e of sky) expect(e.up).toBeGreaterThan(OBSTACLE_HIGH.pillar);
+    // The glide down still takes as long as before (from 3 m), and starts from her flight's height.
+    g.active!.until = g.at; run(g, 20); expect(runHeight(g)).toBeGreaterThan(OBSTACLE_HIGH.pillar * .9);
+    expect(g.airUntil - g.airFrom).toBeCloseTo(C.jumpMs * (1 + 3 / (2 * C.jumpHeight)), 6);
+  });
+  it('gives a power at once as if picked up (the laboratory’s handle): its event, and the bubble shields one bump', () => {
+    const g = quiet(); run(g, C.introMs); takeRunEvents(g);
+    grantRunPower(g, 'bubble'); expect(g.active?.power).toBe('bubble'); expect(takeRunEvents(g)).toEqual([{type: 'power', power: 'bubble'}]);
+    place(g, 'pillar', 1, 3); run(g, 1000);
+    expect(types(g)).toEqual(['shield']); expect(g).toMatchObject({lastBumpAt: null, active: null});
   });
   it('running on a wall adds no combo, keeps the one under way, and pays by the time spent up there', () => {
     const g = quiet(); run(g, C.introMs); g.combo = 3; g.comboUntil = g.at + 100;

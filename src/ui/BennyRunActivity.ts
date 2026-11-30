@@ -1,7 +1,7 @@
 import '../display/benny-run.css';
 import {FULLSCREEN_ACTIVITY_EVENT} from '../config/bennyFlightGameArt';
-import {advanceBennyRun, BENNY_RUN, BENNY_RUN_SETTING_SHORT, comboMultiplier, floorHeight, ledgeHeight, platformAt, lanesAt, reach, settingAt, wallLane, dragonVisible, inAir, powerActive, runHeight, runInput, runSummary, sliding, startBennyRun, takeRunEvents, RUN_SETTINGS,
-  type BennyRun, type RunEntity, type RunInput, type RunSetting, type RunSummary, type TutorialStep, type WallSegment} from '../simulation/bennyRun';
+import {advanceBennyRun, grantRunPower, BENNY_RUN, BENNY_RUN_SETTING_SHORT, comboMultiplier, floorHeight, ledgeHeight, platformAt, lanesAt, reach, settingAt, wallLane, dragonVisible, inAir, powerActive, runHeight, runInput, runSummary, sliding, startBennyRun, takeRunEvents, RUN_SETTINGS,
+  type BennyRun, type RunEntity, type RunInput, type RunKind, type RunPower, type RunSetting, type RunSummary, type TutorialStep, type WallSegment} from '../simulation/bennyRun';
 import {RUN_SIDES, type RunSidePicture} from '../config/bennyRunSides';
 import {pausableClock, settleCard} from './activityPause';
 import {RunTips, RunWords, WORD, type RunWord, type WordRank} from './bennyRunNotices';
@@ -9,6 +9,8 @@ import RUN_ART from '../config/bennyRunArt.json';
 import {BENNY_FLIGHT, BENNY_FLIGHT_ATLAS} from '../config/bennyFlightArt';
 import {flightBody} from '../display/bennyFlight';
 import {createRunFloor, type RunFloorView} from './bennyRunFloor';
+import {createPowerFx, powerView} from './bennyRunPowerFx';
+import {LABORATORY_BUILD} from '../config/runtime';
 
 // The run's tables (sizes, timings, decor, fog, words): src/ui/bennyRunLook.ts.
 import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, HOP_MS, HOP_HEIGHT, ROLL_TURN, GLIDE, WALL_TILT, WING_FPS, GALLOP_M,
@@ -26,6 +28,13 @@ export {BENNY_RUN_DECOR, decorLoaded, decorTiled, stripsPrepared, FOG_FROM, FOG_
 /** What a run won, said on the end card: pattes (its coins paid, none once the day's rewarded runs are used), Hearts, the
  *  rewarded runs left today, and other lines (a setting's record beaten, a run for the fun of it, a save refused). */
 export interface RunReward {pattes: number; hearts: number; rewardedLeft?: number; rewardedPerDay?: number; notes: string[]}
+/** The laboratory's handle on the run (`window.__bennyRun`, laboratory build only): the run under way, a power given at once (as if
+ *  picked up: its start plays), a thing set `ahead` m in front of Benny (in her lane unless `lane` is given). */
+export interface BennyRunLab {
+  game(): BennyRun | null;
+  power(name: RunPower): boolean;
+  place(kind: RunKind, ahead: number, lane?: number): RunEntity | null;
+}
 export function mountBennyRunActivity(host: HTMLElement, options: {
   /** Records a finished run (the record); returns what it won for the end card (or a line), if anything. */
   onFinished?: (summary: RunSummary) => RunReward | string | void;
@@ -308,6 +317,10 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   let coinRun = 0;
   /** Coins flying from Benny to the counter (it counts each one as it lands), and the coins of the series under way. */
   let coinFlights: {at: number; x: number; y: number}[] = [], tally = {count: 0, last: -1e9};
+  /** The powers seen on her (30 Nov.: the dash's fire, the soap bubble, the magnet's field; see bennyRunPowerFx.ts): their effects,
+   *  where she is drawn with her power (one object reused), when that power started (run time), whether the bubble was up last frame. */
+  const fx = createPowerFx(), view = powerView();
+  let powerFrom = -1e9, bubbleWas = false;
   /** Creatures struck: each melts away in its own way where it was (a chest breaks open, see GHOST_MS). */
   let ghosts: {e: RunEntity; at: number; ahead: number; dir?: number}[] = [];
   /** A struck creature flashes white for this long when the blow lands (ms). */
@@ -1294,9 +1307,10 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     // Things on the road sit on its height here: stairs and a platform's top.
     const ground = e.kind === 'flyer' ? 0 : ledgeHeight(g, e.lane, e.z) + (platformAt(g, e.lane, e.z) ? BENNY_RUN.platformHeight : 0);
     let up = e.kind === 'flyer' ? BENNY_RUN.flyerHeight + .5 + Math.sin(g.at / 180 + e.id) * .08 : standHeight(ground, e.up, shape.up ?? 0);
-    // The magnet: the coins of the other lanes fly over to Benny in her last metres before them.
+    // The magnet: the coins of the other lanes fly over to Benny in her last metres before them (leaving a gold trail, 30 Nov.).
+    let pulled = false;
     if (e.kind === 'coin' && e.lane !== g.lane && powerActive(g, 'magnet') && ahead < MAGNET_PULL) {
-      const pull = (1 - Math.max(0, ahead) / MAGNET_PULL) ** 2; x += (laneX(viewLane) - x) * pull; up += .5 * Math.sin(Math.PI * pull);
+      const pull = (1 - Math.max(0, ahead) / MAGNET_PULL) ** 2; x += (laneX(viewLane) - x) * pull; up += .5 * Math.sin(Math.PI * pull); pulled = pull > .02;
     }
     // A rock up under the ceiling (its shadow on the road grows as it shakes loose), then falling fast.
     if (e.rock) {
@@ -1320,6 +1334,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     }
     const grow = 1 + ((GROW[e.kind] ?? 1) - 1) * (vanishing === null ? 1 : 1 - vanishing), base = project(x, ahead, up), w = shape.w * grow * base.s, h = shape.h * grow * base.s;
     thingAhead = ahead;
+    if (pulled) fx.trail(base.x, base.y - h / 2, w, clock());
     // Its shadow on the ground (things standing on the road; the coins and the flyer over it, fainter): it sits them on the road.
     if (vanishing === null && ((GROW[e.kind] ?? 1) > 1 || SET_DOWN.has(e.kind)) && !e.rock) { const g0 = project(x, ahead, ground), off = up - ground > .2 ? .5 : 1;
       c.fillStyle = `rgba(40,20,10,${(.22 * off).toFixed(2)})`; c.beginPath(); c.ellipse(g0.x, g0.y, w * .42, Math.max(1, w * .1), 0, 0, Math.PI * 2); c.fill(); }
@@ -1604,7 +1619,9 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   const bouncing = (g: BennyRun) => inAir(g) && g.airUntil === g.bounceUntil && !g.pound;
   /** High over the road (bounced over the pillars, or flying): what she passes over is drawn under her, never over her. */
   const overAll = (g: BennyRun) => !g.wall && (powerActive(g, 'flight') || (bouncing(g) && runHeight(g) - floorHeight(g) > BENNY_RUN.overHeight));
-  const bennyHeight = (g: BennyRun) => g.wall ? BENNY_RUN.wallRunHeight + Math.sin(leapArc * Math.PI) * 1.4 : runHeight(g);
+  const bennyHeight = (g: BennyRun) => g.wall ? BENNY_RUN.wallRunHeight + Math.sin(leapArc * Math.PI) * 1.4 : powerActive(g, 'flight') ? takeOff(g) : runHeight(g);
+  /** Flying, she rises to her flight's height over its first moment (drawn only: by the rules she is up there at once). */
+  const takeOff = (g: BennyRun) => { const k = Math.min(1, Math.max(0, g.at - powerFrom) / 450), e = 1 - (1 - k) * (1 - k); return floorHeight(g) + (runHeight(g) - floorHeight(g)) * e; };
   /** The void: Benny drops, and the Dragon rises from below in its catch pose, and she lands on its back. */
   function fallCatch(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
     if (g.fallFrom === null) return;
@@ -1698,6 +1715,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     const hopMs = hopK < 0 ? -1 : now - swing!.at;
     const hopSquash = hopMs < 0 ? 0 : hopMs < HOP_MS.spring ? -.12 : hopMs < HOP_MS.bound ? .08 : hopMs > HOP_MS.land - 70 ? -.1 * Math.sin(Math.PI * (hopMs - HOP_MS.land + 70) / 70) : 0;
     const squash = 1 - .2 * land + .1 * rising + hopSquash;
+    // Her power's effects behind her (the dash's glow, the magnet's waves and far sparks).
+    view.x = p.x; view.feet = p.y - bob; view.s = s; fx.back(c, view, now);
     c.save(); c.translate(p.x, p.y - h / 2 - bob + h / 2 * (1 - squash));
     if (flat) { if (!art['benny-roll'].ready) c.rotate((g.slideUntil - g.at) / 90); }
     // The hop: she leans back on the spring, then into the blow, and comes back upright as she lands.
@@ -1768,11 +1787,13 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     } else { c.fillStyle = '#7d6a5a'; c.fillRect(-w * .28, -h / 2 - .2 * s, w * .14, .25 * s); c.fillRect(w * .14, -h / 2 - .2 * s, w * .14, .25 * s); }
     c.fillStyle = '#fff8ee'; c.beginPath(); c.arc(0, h * .3, w * .14, 0, Math.PI * 2); c.fill();
     }
-    const fading = g.active !== null && g.active.until - g.at < POWER_ENDING && Math.floor(now / 90) % 2 === 1;
-    // Charging: a fiery aura that flickers.
-    if (powerActive(g, 'dash') && !fading) { c.strokeStyle = `rgba(255,${120 + Math.floor(Math.sin(now / 40) * 40)},40,.85)`; c.lineWidth = 5; c.beginPath(); c.ellipse(0, h * .1, w * .8, h * .7, 0, 0, Math.PI * 2); c.stroke(); }
-    if (powerActive(g, 'bubble') && !fading) { c.strokeStyle = 'rgba(180,140,255,.8)'; c.lineWidth = 4; c.beginPath(); c.arc(0, 0, w * .85, 0, Math.PI * 2); c.stroke(); }
     c.restore();
+    // Her power's effects in front of her (30 Nov., instead of a coloured ring): the soap bubble, the dash's flames and embers, the
+    // magnet's near sparks and its horseshoe.
+    fx.front(c, view, now, frameDt);
+    // Flying: a faint shadow far below her on the road, so that she reads as high over what she passes.
+    if (powerActive(g, 'flight') && !wall) { const k = Math.min(1, Math.max(0, bennyHeight(g) - floorHeight(g)) / BENNY_RUN.flightHeight), ground = project(x, 0, floorHeight(g));
+      c.globalAlpha = .1 * k; c.fillStyle = '#000'; c.beginPath(); c.ellipse(ground.x, ground.y, w * .4, s * .09, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
     if (!inAir(g) && !wall && !powerActive(g, 'flight')) { const k = 1 - hopUp / HOP_HEIGHT * .35; c.fillStyle = `rgba(0,0,0,${.18 * k})`; c.beginPath(); c.ellipse(p.x, project(x, 0, floorHeight(g)).y, w * .55 * k, s * .12 * k, 0, 0, Math.PI * 2); c.fill(); }
     // The shock wave: a golden ring spreading on the road around her.
     if (shock !== null && now - shock < 450) {
@@ -1851,17 +1872,23 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     { const to = g.wall ? (g.wall.side === 'left' ? -1 : 1) : 0; wallTilt += (to - wallTilt) * Math.min(1, dt * 9); if (Math.abs(wallTilt) < .002 && !to) wallTilt = 0; }
     // The blow's pending effects.
     if (pending.length) { const due = pending.filter(e => e.at <= now); pending = pending.filter(e => e.at > now); for (const e of due) e.run(); }
-    { const side = g.wall ? (g.wall.side === 'left' ? -1 : 1) : 0, toX = side ? laneX(side < 0 ? 0 : lanes - 1) * CAM_LANE : laneX(viewLane) * CAM_LANE, toUp = floorHeight(g) * .4 + (bouncing(g) ? (runHeight(g) - floorHeight(g)) * .45 : 0);
+    { const side = g.wall ? (g.wall.side === 'left' ? -1 : 1) : 0, toX = side ? laneX(side < 0 ? 0 : lanes - 1) * CAM_LANE : laneX(viewLane) * CAM_LANE, toUp = floorHeight(g) * .4 + (bouncing(g) ? (runHeight(g) - floorHeight(g)) * .45 : 0)
+        // (Flying at 6 m the camera rises with her, as for a bounce, so that she stays well in sight in landscape.)
+        + (powerActive(g, 'flight') ? (bennyHeight(g) - floorHeight(g)) * .55 : 0);
       bend = BEND * (Math.sin(g.distance / 150) + .55 * Math.sin(g.distance / 67 + 1.3)) / 1.55;
       camX += (toX - camX) * Math.min(1, dt * 7); camUp += (toUp - camUp) * Math.min(1, dt * 4); }
     // Crossing from one wall to the other: a bound through the air.
     leapArc = g.wall ? Math.min(1, Math.abs(target - viewLane) / (lanes - 1 + 2 * onWall)) : 0;
+    // Her power for its effects; the bubble bursts when it goes (a bump it shielded her from, its end, another power).
+    { const on = g.active && g.at < g.active.until ? g.active.power : null; view.power = on; view.since = g.at - powerFrom; view.left = on ? g.active!.until - g.at : 0;
+      const bubble = on === 'bubble'; if (bubbleWas && !bubble && !ending) { fx.pop(now); sound('dodge', 1.6); } bubbleWas = bubble; }
     c.save();
     shakeX = 0; shakeY = 0;
     if (shake) { const k = (now - shake.at) / shake.ms; if (k >= 1) shake = null; else { const a = shake.px * (1 - k); shakeX = (Math.random() * 2 - 1) * a; shakeY = (Math.random() * 2 - 1) * a; c.translate(shakeX, shakeY); } }
     road(c, g, SETTING_COLOURS[g.setting]);
     if (decorReady()) weather(c, g, now);
     speedLines(c, g, now);
+    if (!ending) fx.screen(c, view, now, width, height, height * HORIZON);
     platforms(c, g); ledges(c, g);
     wallCue(c, g, now);
     recordBanner(c, g);
@@ -1909,6 +1936,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       c.globalAlpha = 1 - k; c.fillStyle = b.colour || '#fff';
       c.fillRect(b.x + b.vx * t - b.size / 2, b.y + b.vy * t + 900 * t * t - b.size / 2, b.size, b.size); }
     c.globalAlpha = 1;
+    // The powers' embers, droplets, sparks and rings.
+    fx.particles(c, now);
     c.restore();
     // Through the gate: the new world's light washes over the screen and fades.
     if (now - settingSince < GATE_FLASH) { const k = 1 - (now - settingSince) / GATE_FLASH, tone = SKY_FOOT[g.setting];
@@ -2013,9 +2042,14 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
           if (event.entity.lane !== g.lane && saidPounce !== g) { saidPounce = g; tip('Aïe ! Un ennemi à côté de toi t’attaque si tu passes sans le frapper. Change de voie vers lui pour le frapper !', true); }
         }
         break;
-      case 'shield': word('La bulle te protège !'); burst(width / 2, height * .7, ['#e7d1ff', '#b07bff', '#fff'], 16, 260); sound('power'); break;
-      case 'power': word(`${POWER_NAMES[event.power]} !`); sound('power'); break;
-      case 'frenzy': word('Frénésie !', WORD.big, 'Les pièces viennent à toi'); burst(width / 2, height * .62, ['#ffe36b', '#ffb3c8', '#e7d1ff', '#fff'], 24, 360); sound('power', 1.25); shakeFor('strike'); break;
+      // (The bubble bursts on her as it goes: see draw.)
+      case 'shield': word('La bulle te protège !'); sound('power'); break;
+      case 'power': { word(`${POWER_NAMES[event.power]} !`); sound('power'); powerFrom = g.at; fx.start(event.power, view, clock());
+        // The dash sets off with a blast: a puff of dust on both sides, a light shake, a whoosh.
+        if (event.power === 'dash') { const ground = project(laneX(viewLane), 0, floorHeight(g)); dust(ground.x, ground.y, ground.s * .7, -1, 2); dust(ground.x, ground.y, ground.s * .7, 1, 2); shakeFor('power'); sound('whoosh', 1.15); }
+        break; }
+      case 'frenzy': powerFrom = g.at; fx.start('magnet', view, clock());
+        word('Frénésie !', WORD.big, 'Les pièces viennent à toi'); burst(width / 2, height * .62, ['#ffe36b', '#ffb3c8', '#e7d1ff', '#fff'], 24, 360); sound('power', 1.25); shakeFor('strike'); break;
       case 'heart': word('+1 Cœur !'); burst(width / 2, height * .7, ['#ff4d6d', '#ffd1dc', '#fff'], 14, 240); sound('power', 1.5); break;
       case 'wallStart': sound('wall', event.side === 'left' ? .94 : 1.06); break;
       case 'cleared': { const k = event.entity.cart ? 'cart' : event.entity.kind; cleared.set(k, (cleared.get(k) ?? 0) + 1); }
@@ -2267,7 +2301,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     tips.clear(); words.clear(); comboShown = 0; livesLost = false; multShown = 1;
     slowLost = 0; slowUntil = 0; lastLoopAt = clock(); settingSince = -1e9; shownSetting = 'grotte'; gate = null;
     runBest = best; beaten = false; milestone = 0; metresBest = options.bestMetres?.() ?? 0; metresBeaten = false; score.classList.remove('benny-run-beaten');
-    settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
+    settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; fx.reset(); powerFrom = -1e9; bubbleWas = false; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
     holesAnnounced = 0; lastHoleSeen = -1; geysersUp.clear(); rocksDown.clear(); ghosts = []; pounces = []; gustAt = null;
     inRun = true; stopped = false;
     hud(); word('Benny Rampage', WORD.big); frame(loop);
@@ -2402,6 +2436,18 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     if (event.key === 'Escape') { event.preventDefault(); quitRun(); return; }
     const gesture = keys[event.key]; if (gesture && running) { event.preventDefault(); input(gesture); }
   }, {signal: abort.signal});
+
+  // The laboratory only (`npm run build:lab`, never the normal game): a handle for automatic captures of the powers, tested at run
+  // time (and dropped from the normal build, where LABORATORY_BUILD is false). It touches neither the accounts nor the saves.
+  if (LABORATORY_BUILD) {
+    const lab: BennyRunLab = {
+      game: () => game,
+      power: name => { const g = game; if (!g || g.over || !(name in BENNY_RUN.powers)) return false; grantRunPower(g, name); react(); hud(); return true; },
+      place: (kind, ahead, lane) => { const g = game; if (!g) return null; const e: RunEntity = {id: g.nextId++, kind, lane: lane ?? g.lane, z: g.distance + ahead}; g.entities.push(e); return e; },
+    };
+    const host = window as unknown as {__bennyRun?: BennyRunLab}; host.__bennyRun = lab;
+    abort.signal.addEventListener('abort', () => { if (host.__bennyRun === lab) delete host.__bennyRun; });
+  }
 
   return {
     get active() { return !layer.hidden; },
