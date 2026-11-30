@@ -31,7 +31,7 @@ describe('the opening scene’s timeline', () => {
   it('tells the story: asleep, the theft from behind the hoard, the waking, the roar, the take-off', () => {
     const at = (t: number) => openingShot(t);
     expect(at(100)).toMatchObject({dragon: 'sleep', eyesShut: true, sheet: 'benny-actions2', frame: 'crouch'}); expect(at(100).lift).toBeGreaterThan(1);
-    // On tiptoe (1 Dec.): crouched all the way, little careful hops with a pause between two (still, on the ground).
+    // On tiptoe (30 Nov.): crouched all the way, little careful hops with a pause between two (still, on the ground).
     let hopped = 0, paused = 0;
     for (let t = OPENING.wideTo; t < OPENING.sneakTo; t += 10) { const s = at(t); expect(s.frame, `${t} ms`).toBe('crouch'); expect(s.hop).toBeLessThanOrEqual(HOP_UP + 1e-9);
       if (s.hop > .05) hopped++; else if (s.speed === 0 && s.hop === 0) paused++; }

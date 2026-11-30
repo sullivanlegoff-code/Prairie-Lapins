@@ -48,7 +48,7 @@ export const OPENING_M = SNEAK_M + BENNY_RUN.speedStart * FLEE_S * 2 / 3;
 export const SNEAK_ASIDE = .4;
 /** The hoard: `x` m right of the road's middle (in the right lane), `z` m along the road from Benny's start; the Dragon sitting on it
  *  is `high` m tall, raised `seat` m on her heap; `scale` the size of the heap's pieces. Flying (the run's « face » painting), her
- *  picture is `face` m wide, its middle `hover` m over her seat. (1 Dec.: bigger, so that she towers over Benny, nearer the middle.) */
+ *  picture is `face` m wide, its middle `hover` m over her seat. (30 Nov., after the first captures: bigger, so that she towers over Benny, nearer the middle.) */
 export const HOARD = {x: 2, z: 7.6, high: 4.5, seat: .42, scale: 1.3, face: 5.2, hover: 1.6} as const;
 /** The camera's rise over the wide shot (m above its running height), coming down to Benny as she creeps. */
 export const WIDE_LIFT = 1.6;
