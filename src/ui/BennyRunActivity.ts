@@ -1216,20 +1216,28 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       if (!w.runnable || w.void || w.to <= row - 22 || w.from > row + 1) continue;
       const dir = w.side === 'left' ? -1 : 1, from = Math.max(.5, w.from - g.distance, ahead - 22), to = Math.min(FAR, w.to - g.distance, ahead + 1); if (to <= from) continue;
       // The glow over the wall's face, from its foot to its top (the face stands at the road's edge, `wallXAt` m across).
-      c.globalAlpha = shown * (.22 + .2 * beat); c.fillStyle = '#ffe58a'; c.beginPath();
+      // (Stronger on 30 Nov. after the captures: in portrait the wall is a thin strip at the screen's edge.)
+      c.globalAlpha = shown * (.38 + .27 * beat); c.fillStyle = '#ffd24a'; c.beginPath();
       for (let z = from; ; z = Math.min(to, z + 2)) { const x = screenX(dir * wallXAt(g, z), z), y = horizon + eye * scaleAt(z); if (z === from) c.moveTo(x, y); else c.lineTo(x, y); if (z >= to) break; }
       for (let z = to; ; z = Math.max(from, z - 2)) { c.lineTo(screenX(dir * wallXAt(g, z), z), horizon + (eye - high) * scaleAt(z)); if (z <= from) break; }
       c.closePath(); c.fill();
       // Its top edge, bright.
-      c.globalAlpha = shown * (.55 + .35 * beat); c.strokeStyle = '#fff4c2'; c.lineWidth = 3; c.beginPath();
+      c.globalAlpha = shown * (.65 + .35 * beat); c.strokeStyle = '#fff4c2'; c.lineWidth = 5; c.beginPath();
       for (let z = from; ; z = Math.min(to, z + 2)) { const x = screenX(dir * wallXAt(g, z), z), y = horizon + (eye - high) * scaleAt(z); if (z === from) c.moveTo(x, y); else c.lineTo(x, y); if (z >= to) break; }
       c.stroke();
       // Three arrows climbing the face, one after the other, tipped towards the wall.
-      for (let i = 0; i < 3; i++) {
-        const z = ahead - 5 - i * 6; if (z < from || z > to) continue;
-        const rise = (now / 900 + i / 3) % 1, size = Math.min(90, Math.max(26, scaleAt(z) * 1.5));
-        c.globalAlpha = shown * Math.sin(Math.PI * rise);
+      for (let i = 0; i < 4; i++) {
+        const z = ahead - 3 - i * 5; if (z < from || z > to) continue;
+        const rise = (now / 900 + i / 4) % 1, size = Math.min(110, Math.max(40, scaleAt(z) * 1.9));
+        c.globalAlpha = shown * (.35 + .65 * Math.sin(Math.PI * rise));
         sprite(c, 'obstacles', 'arrow-up', screenX(dir * (wallXAt(g, z) - .5), z), horizon + (eye - .6 - rise * high * .55) * scaleAt(z), size, dir * .5);
+      }
+      // On the road ahead of Benny, a big arrow pointing at that wall, bobbing towards it (only while she is not beside it yet).
+      const z = Math.max(4, Math.min(12, ahead - 6)), lane = dir < 0 ? 0 : lanes - 1;
+      if (z >= from - 6 && g.lane !== lane) {
+        const size = Math.min(120, Math.max(44, scaleAt(z) * 1.6)), bob = Math.sin(now / 140) * size * .12;
+        c.globalAlpha = shown * (.75 + .25 * beat);
+        sprite(c, 'obstacles', 'arrow-up', screenX(laneX(viewLane) + dir * LANE_WIDTH * .9, z) + dir * bob, horizon + (eye - .9) * scaleAt(z), size, dir * Math.PI / 2);
       }
     }
     c.globalAlpha = 1;
