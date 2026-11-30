@@ -348,6 +348,8 @@ describe('Benny Rampage rules', () => {
       const calm = g.entities.filter(e => e.z < C.calmLen);
       expect(calm.every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true);
       expect(calm.length).toBeGreaterThanOrEqual(8); expect(calm.some(e => e.kind === 'wallCoin')).toBe(true);
+      // (None in the first metres, run in the opening scene while the rules are still: see bennyRunOpening.)
+      expect(calm.every(e => e.z >= C.calmCoinsAt)).toBe(true); expect(Math.max(...calm.map(e => e.z))).toBeLessThan(C.calmLen);
       expect(new Set(calm.filter(e => e.kind === 'coin').map(e => e.lane)).size).toBeGreaterThanOrEqual(2);
       expect(g.holes.concat(g.pits).every(h => h.from >= C.calmLen)).toBe(true); expect([...g.ledges, ...g.platforms].every(p => p.from >= C.calmLen)).toBe(true);
       for (const side of ['left', 'right'] as const) for (let z = 0; z < C.calmLen; z += 2) expect(runnableAt(g, side, z)).toBe(true);

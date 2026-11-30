@@ -12,6 +12,10 @@
 .benny-run-card { position: absolute; z-index: 8; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto;
   display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 18px; background: #fff8e8; border: 3px solid #6b5a3a; box-shadow: 0 10px 30px rgba(0,0,0,.35); text-align: center; }
 .benny-run-card[hidden] { display: none; }
+/* The opening scene (src/ui/bennyRunOpening.ts): a discreet « Touche pour passer » at the bottom (a tap anywhere skips it too). */
+.benny-run-skip { position: absolute; z-index: 7; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; padding: 8px 16px; min-height: 36px;
+  border: 0; border-radius: 18px; background: rgba(30,18,10,.38); color: rgba(255,248,232,.9); font: inherit; font-size: .95rem; font-weight: 700; letter-spacing: .01em; }
+.benny-run-skip[hidden] { display: none; }
 .benny-run-card p { margin: 0; }
 .benny-run-title { font-size: 1.4rem; font-weight: 800; }
 .benny-run-record { font-weight: 800; color: #b0582a; }

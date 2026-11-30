@@ -2,10 +2,11 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountBennyRunActivity} from '../src/ui/BennyRunActivity';
 
-/** The run's screen, driven by a hand clock and hand frames (no canvas drawing in happy-dom). */
+/** The run's screen, driven by a hand clock and hand frames (no canvas drawing in happy-dom). These tests start straight in the run
+ *  (`opening: false`): the opening scene before it has its own tests, in benny-run-opening.test.ts. */
 function mount(best = 0) {
   let now = 1000; const frames: (() => void)[] = [], sounds: string[] = [], finished: unknown[] = [];
-  const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: step => frames.push(step), best: () => best,
+  const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: step => frames.push(step), best: () => best,
     sound: kind => sounds.push(kind), onFinished: summary => { finished.push(summary); }});
   activity.open();
   const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); const pending = frames.splice(0); for (const f of pending) f(); } };
@@ -73,7 +74,7 @@ describe('« Benny Rampage » screen', () => {
   });
   it('counts the score and the loot up on the end card, shows only the figures that are not zero and the rewarded runs left', () => {
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: step => frames.push(step), best: () => 50,
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: step => frames.push(step), best: () => 50,
       onFinished: () => ({pattes: 40, hearts: 1, notes: ['Record de décor battu : Grotte !'], rewardedLeft: 2, rewardedPerDay: 3})});
     activity.open();
     const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); for (const f of frames.splice(0)) f(); } };
@@ -116,7 +117,7 @@ describe('« Benny Rampage » screen', () => {
   it('starts every run at full quality, even after a slow run softened the picture (lot 2.2)', () => {
     Object.defineProperty(window, 'devicePixelRatio', {value: 2, configurable: true});
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: f => frames.push(f), best: () => 50});
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: f => frames.push(f), best: () => 50});
     const canvas = document.querySelector<HTMLCanvasElement>('[data-benny-run-canvas]')!;
     canvas.getBoundingClientRect = () => ({x: 0, y: 0, left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844, toJSON: () => ({})});
     activity.open();
@@ -144,7 +145,7 @@ describe('« Benny Rampage » screen', () => {
   });
   it('puts the start button’s words back when the phone was turned sideways while loading (lot 2.6)', () => {
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: f => frames.push(f), best: () => 50, waitForArt: 2000});
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: f => frames.push(f), best: () => 50, waitForArt: 2000});
     activity.open();
     const go = document.querySelector<HTMLButtonElement>('[data-benny-run-start]')!, label = go.textContent;
     go.click(); expect(go.textContent).toBe('Chargement…'); expect(go.disabled).toBe(true);
@@ -154,7 +155,7 @@ describe('« Benny Rampage » screen', () => {
   });
   it('names the first three dodges, shows the run’s winnings on the pause card and the rewarded runs left on the start card (lot 2.7)', () => {
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: f => frames.push(f), best: () => 50, rewardedLeft: () => ({left: 2, perDay: 3})});
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: f => frames.push(f), best: () => 50, rewardedLeft: () => ({left: 2, perDay: 3})});
     activity.open();
     expect(document.querySelector('[data-benny-run-card]')!.textContent).toMatch(/Encore 2 courses récompensées aujourd’hui sur 3\./);
     const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); for (const f of frames.splice(0)) f(); } };
@@ -169,7 +170,7 @@ describe('« Benny Rampage » screen', () => {
     expect(document.querySelector('[data-benny-run-card]')!.textContent).toMatch(/Tu as gagné 7 pièces et 1 Cœur pendant cette course\./);
   });
   it('says on the start card when no rewarded run is left today', () => {
-    mountBennyRunActivity(document.body, {clock: () => 0, frame: () => 1, rewardedLeft: () => ({left: 0, perDay: 3})}).open();
+    mountBennyRunActivity(document.body, {opening: false, clock: () => 0, frame: () => 1, rewardedLeft: () => ({left: 0, perDay: 3})}).open();
     expect(document.querySelector('[data-benny-run-card]')!.textContent).toMatch(/Plus de course récompensée aujourd’hui : tu cours pour le plaisir\./);
   });
   it('plays a shock wave at full pace: no slow motion, and its strikes freeze nothing', () => {

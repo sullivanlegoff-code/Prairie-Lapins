@@ -120,6 +120,9 @@ export const BENNY_RUN = {
    *  big moments and the settings wait until Benny is past it. 55 m (about 5 s at the start speed) rather than ten: ten metres would
    *  not last a second. The tutorial's first step comes just past it too. */
   calmLen: 55,
+  /** Where the calm start's first coins lie (m): past the ~14 m Benny runs in the opening scene (src/ui/bennyRunOpening.ts), while
+   *  the rules are still, so that no coin is run through there without being picked up. */
+  calmCoinsAt: 20,
   /** Share of coin lines carrying a power, and how long each power lasts once picked up (the bubble lasts until a bump, at most this). */
   powerChance: .25, powers: {magnet: 8000, bubble: 20_000, double: 10_000, flight: 6000, dash: 3500},
   /** How high she flies with the Envol (m): over the tallest obstacles (the stone pillars, 5.4 m drawn, since 30 Nov.); it was 3 m
@@ -435,9 +438,10 @@ function layCalmStart(g: BennyRun): void {
   layWalls(g, g.calmTo);
   for (const w of g.walls) if (w.from < g.calmTo) { w.runnable = true; w.void = false; }
   const mid = g.lane, left = 0, right = g.lanes - 1;
-  for (let i = 0; i < 4; i++) add(g, 'coin', mid, 12 + i * 2);
-  for (let i = 0; i < 6; i++) add(g, 'wallCoin', wallLane(g, 'left'), 24 + i * 2);
-  for (let i = 0; i < 4; i++) add(g, 'coin', right === mid ? left : right, 40 + i * 2);
+  const from = C.calmCoinsAt;
+  for (let i = 0; i < 4; i++) add(g, 'coin', mid, from + i * 2);
+  for (let i = 0; i < 6; i++) add(g, 'wallCoin', wallLane(g, 'left'), from + 12 + i * 2);
+  for (let i = 0; i < 4; i++) add(g, 'coin', right === mid ? left : right, from + 28 + i * 2);
 }
 
 /** The setting at `z` (m along the road): the present one, or the next one past its start. */
