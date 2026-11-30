@@ -225,9 +225,9 @@ export type RunEvent =
   | {type: 'heart'; entity: RunEntity}
   /** Passed over or under unharmed; `points` for a barrier jumped or a beam rolled under. */
   | {type: 'cleared'; entity: RunEntity; points?: number}
-  | {type: 'bump'; entity: RunEntity}
+  | {type: 'bump'; entity: RunEntity; cause: HitCause}
   | {type: 'shield'; entity: RunEntity}
-  | {type: 'caught'; entity: RunEntity}
+  | {type: 'caught'; entity: RunEntity; cause: HitCause}
   | {type: 'power'; power: RunPower}
   /** The combo reached its top multiplier: a coin magnet for a few seconds. */
   | {type: 'frenzy'}
@@ -348,6 +348,11 @@ export interface BennyRun {
   /** The tutorial of the first run: the present step, and the things placed for it; `waiting` while its first step is not laid
    *  yet (it is laid as Benny nears the end of the calm start, with its advice). */
   tutorial: {step: number; ids: number[]; tries: number; struck: number; waiting?: boolean} | null;
+  /** The bumps taken, by what dealt them (see `hitCause`): neither those a bubble took nor those of the tutorial (30 Nov. 2026, to
+   *  measure whether the road's decor or its creatures end the runs). */
+  hits: Record<HitCause, number>;
+  /** What ended the run (null while it goes on): the bump that let the Dragon catch Benny, or a fall (decor). */
+  endCause: HitCause | null;
 }
 
 /**
@@ -422,6 +427,7 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
     active: null, score: 0, coins: 0, hearts: 0, pots: 0, goldPots: 0, foes: 0, wallRuns: 0, dodges: 0, leaps: 0, combo: 0, comboUntil: 0, bestCombo: 0,
     challenge: null, challengesDone: 0, nextChallengeAt: now + C.challengeFirstMs,
     over: false, events: [], queuedJumpUntil: 0, paceFrom: now, calmTo: C.calmLen, tutorial: tutorial ? {step: 0, ids: [], tries: 0, struck: 0, waiting: true} : null,
+    hits: {decor: 0, creature: 0}, endCause: null,
   };
   g.nextSettingAt = now + settingDelay(g); if (!C.worldsChange) g.nextSettingAt = Infinity;
   layCalmStart(g);
@@ -981,6 +987,10 @@ function leap(g: BennyRun): void {
   g.events.push({type: 'wallLeap', side, points, combo: g.combo, chain});
 }
 const isFoe = (e: RunEntity) => e.kind === 'flyer' || RUN_FOES.includes(e.kind as RunFoe);
+/** What dealt a bump or ended a run (30 Nov. 2026, the owner wants runs lost to the decor far more often than to the creatures):
+ *  a creature of the lair, or the decor (barriers, rocks, beams, pillars, balls and carts, and the fall into a gap or a pit). */
+export type HitCause = 'decor' | 'creature';
+export const hitCause = (e: RunEntity): HitCause => isFoe(e) ? 'creature' : 'decor';
 const strikable = (e: RunEntity) => e.kind === 'pot' || isFoe(e);
 /** The nearest pot or creature (or only creature) in `lane`, from just behind Benny to `reach` m ahead. */
 const nearest = (g: BennyRun, lane: number, reach: number, which: (e: RunEntity) => boolean = strikable) => g.entities
@@ -1044,10 +1054,12 @@ function bump(g: BennyRun, e: RunEntity): void {
   // « Run without a bump »: it starts again from here.
   if (g.challenge?.kind === 'clean') g.challenge.from = Math.floor(g.distance);
   // During the tutorial a bump only makes her stumble.
-  if (g.tutorial) { g.stumbleUntil = g.at + C.stumbleMs; g.slideUntil = 0; g.events.push({type: 'bump', entity: e}); return; }
-  if (dragonNear(g)) { g.over = true; g.events.push({type: 'caught', entity: e}); return; }
+  const cause = hitCause(e);
+  if (g.tutorial) { g.stumbleUntil = g.at + C.stumbleMs; g.slideUntil = 0; g.events.push({type: 'bump', entity: e, cause}); return; }
+  g.hits[cause]++;
+  if (dragonNear(g)) { g.over = true; g.endCause = cause; g.events.push({type: 'caught', entity: e, cause}); return; }
   g.lastBumpAt = g.at; g.stumbleUntil = g.at + C.stumbleMs; g.slideUntil = 0;
-  g.events.push({type: 'bump', entity: e});
+  g.events.push({type: 'bump', entity: e, cause});
 }
 /** A ground charge starting now, from Benny's present height (or `from` m when leaving a wall): the higher, the longer the fall. */
 /** A bounce off a creature in the air (struck from above, or on its head): a shorter jump from where she is, so that the next creature's
@@ -1142,7 +1154,7 @@ function meet(g: BennyRun, e: RunEntity): void {
 
 function tick(g: BennyRun): void {
   // Falling: the drop, then the Dragon catches her and the run is over.
-  if (g.fallFrom !== null) { if (g.at - g.fallFrom >= C.fallMs) { g.over = true; g.events.push({type: 'caught', entity: {id: 0, kind: 'hole', lane: g.lane, z: g.distance}}); } return; }
+  if (g.fallFrom !== null) { if (g.at - g.fallFrom >= C.fallMs) { g.over = true; g.endCause = 'decor'; g.events.push({type: 'caught', entity: {id: 0, kind: 'hole', lane: g.lane, z: g.distance}, cause: 'decor'}); } return; }
   const dt = C.step / 1000, eventsBefore = g.events.length;
   // The ramp, the settings, the challenges and the big moments (counted from `paceFrom`) wait during the calm start and the tutorial.
   if (g.tutorial || inCalmStart(g)) { g.paceFrom += C.step; g.nextSettingAt += C.step; g.nextChallengeAt += C.step; }
