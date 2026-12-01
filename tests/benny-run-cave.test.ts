@@ -190,6 +190,9 @@ describe('the cave on the run’s screen', () => {
     const g = activity.game!, distance = g.distance;
     window.dispatchEvent(new Event('blur'));
     expect(activity.playing).toBe(false);
+    // Nothing won yet: no « Tu as gagné 0 pièce » on the pause card.
+    const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!;
+    expect(card.textContent).toContain('Partie en pause'); expect(card.textContent).not.toContain('Tu as gagné');
     step(2000); expect(g.distance).toBe(distance);
     document.querySelector<HTMLElement>('[data-benny-run-resume]')!.click();
     expect(activity.playing).toBe(true); step(300); expect(g.distance).toBeGreaterThan(distance); expect(g.at).toBe(g.startedAt);
