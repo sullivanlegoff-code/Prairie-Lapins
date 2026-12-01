@@ -64,6 +64,17 @@ describe('the run’s painted atlases', () => {
     expect(source).toContain('if (e.bale) return hayBale(');
     expect(source).toContain("e.bale ? ['bale'] : e.kind === 'fireball' ? ['fire']");
   });
+  it('paints the island’s rabbits who come into the run (owner’s picks of 1 Dec. 2026), each in one square, light enough for the iPhone', () => {
+    expect(Object.keys(atlases['invite-volant'].frames)).toEqual(['wait-1', 'wait-2', 'carry-1', 'carry-2']);
+    expect(Object.keys(atlases['invite-dadi'].frames)).toEqual(['wait-1', 'wait-2', 'boom', 'wave']);
+    expect(Object.keys(atlases['invite-phoenix'].frames)).toEqual(['fly-1', 'fly-2', 'turn', 'feather-1', 'feather-2']);
+    expect(Object.keys(atlases['invite-feu'].frames)).toEqual(['run-1', 'run-2', 'cross-1', 'cross-2', 'flame-1', 'flame-2']);
+    for (const name of ['invite-volant', 'invite-dadi', 'invite-phoenix', 'invite-feu']) {
+      // One scale from one picture to the next (the rabbit never changes size), and a small file.
+      expect(new Set(Object.values(atlases[name].frames).map(f => f.slice(2).join())).size, name).toBe(1);
+      expect(statSync(`public/assets/benny-run/${name}.webp`).size, name).toBeLessThan(80_000);
+    }
+  });
   it('runs under the day sky of « Le vol de Benny » over the meadow, no more among the floating isles (owner, 21 Nov. 2026)', () => {
     expect(source).toContain('assets/benny-envol/fond-envol.webp');
     expect(source).not.toContain("'fond-ciel'");

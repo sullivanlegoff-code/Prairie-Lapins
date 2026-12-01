@@ -101,6 +101,14 @@ export const CHARACTERS = {
   pont: {sheet: 'sheet-pont.png', frames: ['deck', 'fall-1', 'fall-2', 'fall-3', 'post'], size: 320, columns: 5, fit: true, cells: 5, alpha: true, shared: true},
   ruines: {sheet: 'sheet-ruines.png', frames: ['pillar', 'rock-air', 'rock-down', 'arch'], size: 256, columns: 4, fit: true, cells: 4, alpha: true},
   // (The ford's pictures in one square too: the splash keeps one scale from one picture to the next, and the stones' size beside it.)
+  // The island's rabbits who come into the run (owner's picks of 1 Dec. 2026, painted from the game's own sprites; Dadi from his
+  // evolved sprite, the owner's choice): one row, one picture per cell, already cut out of their magenta; `shared`: all the
+  // pictures of a rabbit in one same square, so that it keeps its size from one picture to the next. Volant as big as Benny
+  // (he carries her). Run them apart: --sources output/imagegen/rampage-lapins-prod --only invite-volant,invite-dadi,…
+  'invite-volant': {sheet: 'sheet-invite-volant.png', frames: ['wait-1', 'wait-2', 'carry-1', 'carry-2'], size: 320, columns: 4, fit: true, cells: 4, alpha: true, shared: true},
+  'invite-dadi': {sheet: 'sheet-invite-dadi.png', frames: ['wait-1', 'wait-2', 'boom', 'wave'], size: 256, columns: 4, fit: true, cells: 4, alpha: true, shared: true},
+  'invite-phoenix': {sheet: 'sheet-invite-phoenix.png', frames: ['fly-1', 'fly-2', 'turn', 'feather-1', 'feather-2'], size: 256, columns: 3, fit: true, cells: 5, alpha: true, shared: true},
+  'invite-feu': {sheet: 'sheet-invite-feu.png', frames: ['run-1', 'run-2', 'cross-1', 'cross-2', 'flame-1', 'flame-2'], size: 224, columns: 3, fit: true, cells: 6, alpha: true, shared: true},
   gue: {sheet: 'sheet-gue.png', frames: ['stone-1', 'stone-2', 'stone-3', 'splash-1', 'splash-2', 'splash-3', 'splash-4'], size: 256, columns: 4, rows: 2, fit: true, cells: 4, alpha: true, shared: true},
 };
 /** A blot smaller than this share of the biggest one is a speck (a stray stroke, a crumb), not a drawing. */
