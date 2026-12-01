@@ -26,7 +26,7 @@
   border: 0; border-radius: 50%; background: rgba(30,18,10,.32); color: rgba(255,248,232,.85); font: inherit; font-size: 1rem; font-weight: 800; line-height: 34px; }
 .benny-run-leave[hidden] { display: none; }
 .benny-run-top, .benny-run-quest, .benny-run-tip, .benny-run-pop, .benny-run-alarm { transition: opacity .45s ease-out, visibility 0s; }
-.benny-run-in-cave :is(.benny-run-top, .benny-run-quest, .benny-run-tip, .benny-run-pop, .benny-run-alarm) { opacity: 0 !important; visibility: hidden; transition: none; }
+:is(.benny-run-in-cave, .benny-run-in-ending) :is(.benny-run-top, .benny-run-quest, .benny-run-tip, .benny-run-pop, .benny-run-alarm) { opacity: 0 !important; visibility: hidden; transition: none; }
 @media (prefers-reduced-motion: reduce) { .benny-run-prompt { animation: none; } }
 .benny-run-card p { margin: 0; }
 .benny-run-title { font-size: 1.4rem; font-weight: 800; }
@@ -168,3 +168,41 @@
 /* « Rejouer » first and big. */
 .benny-run-card .benny-run-again { min-height: 60px !important; font-size: 1.45rem !important; margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .benny-run-end .benny-run-record, .benny-run-end .benny-run-record.show { animation: none; opacity: 1; transform: none; } }
+
+/* ── The end card as the tablet of the Dragon's den (owner's choice 6B, 1 Dec. 2026): the carved stone and its horns and gems,
+   the title in the dark band, the record in a wax seal, the score on a gold plaque, the Dragon and Benny beside the run's plaques,
+   « Rejouer » on green stone and « Quitter » on grey. The frame's middle stretches when the card is long. ───────────────────── */
+.benny-run-card.benny-run-end { width: min(400px, calc(100% - 20px)); padding: 0 6px 4px; gap: 8px; border-radius: 0; box-shadow: none; background: none;
+  /* (The frame's top is drawn 108 px tall over a thinner border: the title sits in its dark band, inside the box, so that a long
+     card that scrolls does not clip it.) */
+  border-style: solid; border-color: transparent; border-width: 22px 34px 50px; border-image: url('/assets/benny-run/fin-ecran-cadre.webp') 196 64 88 fill / 108px 34px 50px / 0 stretch;
+  filter: drop-shadow(0 10px 18px rgba(11,18,14,.55)); }
+.benny-run-end .benny-run-title { margin: 10px auto 26px; min-height: 52px; max-width: 80%; padding: 4px 6px; border: 0; border-image: none; display: flex; align-items: center; justify-content: center;
+  text-wrap: balance; font-size: clamp(.9rem, 4.1vw, 1.15rem); color: #fff3c2; -webkit-text-stroke: 4px #2a1630; text-shadow: 0 2px 0 #2a1630; }
+/* The record, pressed into the red wax. */
+.benny-run-end .benny-run-record { align-self: center; width: 92px; height: 91px; box-sizing: border-box; padding: 18px 12px 0; border: 0; border-radius: 0; margin: -6px 0 -4px;
+  background: url('/assets/benny-run/fin-ecran-sceau.webp') center / contain no-repeat; font-size: .95rem; line-height: 1.05; color: #fff3c2 !important; -webkit-text-stroke: 3px #6a0d12; }
+@keyframes benny-run-seal { 0% { opacity: 0; transform: scale(2) rotate(-14deg); } 70% { opacity: 1; transform: scale(.92) rotate(-3deg); } 100% { opacity: 1; transform: rotate(-4deg); } }
+.benny-run-end .benny-run-record.show { animation: benny-run-seal .5s cubic-bezier(.3, 1.4, .5, 1) forwards; }
+/* The score on its gold-edged plaque. */
+.benny-run-end .benny-run-points { align-self: stretch; padding: 4px 10px 6px; border: 0 solid transparent; border-width: 12px 18px; border-image: url('/assets/benny-run/fin-ecran-plaque.webp') 40 50 fill / 12px 18px / 0 stretch; }
+.benny-run-end .benny-run-big { font-size: 2.7rem; }
+/* The Dragon and Benny, then the plaques: distance, time, coins and what they became. */
+.benny-run-tablet { display: grid; grid-template-columns: 44% 1fr; align-items: end; gap: 6px; }
+.benny-run-duo { width: 100%; height: auto; display: block; }
+.benny-run-end .benny-run-loot { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 5px; }
+.benny-run-end .benny-run-prize { min-width: 0; height: 38px; padding: 0 8px 0 4px; border: 0 solid transparent; border-width: 8px 12px; border-image: url('/assets/benny-run/fin-ecran-plaque.webp') 40 50 fill / 8px 12px / 0 stretch; }
+.benny-run-end .benny-run-prize strong { font-size: 1.15rem; color: #ffd23a; -webkit-text-stroke: 4px #5a2e08; }
+.benny-run-end .benny-run-prize-label { font-size: .85rem; color: #6b3d1c; }
+.benny-run-end .benny-run-prize::before { width: 24px; height: 24px; }
+.benny-run-end .benny-run-metres::before { background: url('/assets/benny-run/fin-ecran-drapeau.webp') center / contain no-repeat; }
+.benny-run-end .benny-run-time::before { background: url('/assets/benny-run/fin-ecran-sablier.webp') center / contain no-repeat; }
+.benny-run-end .benny-run-coin::before { width: 24px; height: 24px; background: url('/assets/benny-run/fin-ecran-piece.webp') center / contain no-repeat; }
+.benny-run-end .benny-run-stats li { background: rgba(255,246,220,.7); }
+/* The stone buttons (the game's button skin, `--kit-skin` in ui-kit.css, whose rules weigh as an id: hence !important): « Rejouer »
+   green and wide, « Quitter » grey. */
+.benny-run-buttons { display: grid; grid-template-columns: 1.7fr 1fr; gap: 8px; margin-top: 2px; }
+.benny-run-end .benny-run-buttons button { margin: 0; min-height: 58px !important; font-family: var(--kit-font, 'Lilita One', sans-serif); font-weight: 400; color: #fff; }
+.benny-run-end .benny-run-buttons .benny-run-again { --kit-skin: url('/assets/benny-run/fin-ecran-vert.webp') !important; --kit-edge: #1f4a12 !important; font-size: 1.4rem !important; }
+.benny-run-end .benny-run-buttons button:not(.benny-run-again) { --kit-skin: url('/assets/benny-run/fin-ecran-gris.webp') !important; --kit-edge: #3a3430 !important; font-size: 1.1rem !important; }
+@media (prefers-reduced-motion: reduce) { .benny-run-end .benny-run-record.show { animation: none; opacity: 1; transform: rotate(-4deg); } }

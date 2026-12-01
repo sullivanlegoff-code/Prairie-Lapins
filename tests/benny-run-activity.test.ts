@@ -39,7 +39,7 @@ describe('« Benny Rampage » screen', () => {
     const after = (g.at - g.startedAt) / (1000 / 120);
     expect(Math.abs(after - Math.round(after))).toBeLessThan(1e-6); expect(Math.round(after - steps)).toBeGreaterThanOrEqual(13);
   });
-  it('shows the Dragon’s countdown after a bump, then a short scene a tap skips, then the score card', () => {
+  it('shows the Dragon’s countdown after a bump, then a scene a tap skips after 1 s, then the score card', () => {
     const {activity, step, finished} = mount(50);
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!;
@@ -49,10 +49,11 @@ describe('« Benny Rampage » screen', () => {
     expect(activity.element.classList.contains('benny-run-chased')).toBe(true);
     g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     expect(g.over).toBe(true);
-    // The scene plays first: no card yet, but the run is already recorded (plan 1.3); a tap skips the scene.
-    const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!;
+    // The scene plays first: no card yet, but the run is already recorded (plan 1.3); a tap skips the scene, only after 1 s.
+    const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!, tap = () => document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
     expect(card.hidden).toBe(true); expect(finished).toHaveLength(1);
-    document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+    tap(); expect(card.hidden).toBe(true);
+    step(1000); tap();
     expect(card.hidden).toBe(false); expect(card.textContent).toMatch(/La Dragon a rattrapé Benny/); expect(finished).toHaveLength(1);
   });
   it('keeps a run left during its end scene, recorded once (plan 1.3)', () => {
@@ -72,7 +73,7 @@ describe('« Benny Rampage » screen', () => {
     h.entities = [{id: 9004, kind: 'pillar', lane: h.lane, z: h.distance + 2}]; step(400);
     expect(finished).toHaveLength(2);
     // Skipping the scene shows the card without recording the run again.
-    key(' '); expect(finished).toHaveLength(2);
+    step(1000); key(' '); expect(document.querySelector<HTMLElement>('[data-benny-run-card]')!.hidden).toBe(false); expect(finished).toHaveLength(2);
   });
   it('counts the score and the loot up on the end card, shows only the figures that are not zero and the rewarded runs left', () => {
     let now = 1000; const frames: (() => void)[] = [];
@@ -83,7 +84,7 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!; g.score = 300; g.coins = 40; g.pots = 4;
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
-    g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400); step(1000);
     document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
     const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!, big = card.querySelector('.benny-run-big')!;
     expect(Number(big.textContent)).toBeLessThan(g.score);
@@ -94,6 +95,21 @@ describe('« Benny Rampage » screen', () => {
     expect(card.textContent).toMatch(/Encore 2 courses récompensées aujourd’hui sur 3/); expect(card.textContent).toMatch(/Record de décor battu/);
     expect(card.querySelector('.benny-run-record')!.classList.contains('show')).toBe(true);
     expect(card.querySelector('button')!.textContent).toBe('Rejouer');
+  });
+  it('shows the end card by itself when the scene’s paintings do not come, and lays it out as the den’s tablet (6B)', () => {
+    const {activity, step} = mount(50);
+    document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
+    const g = activity.game!; g.coins = 7;
+    g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!;
+    expect(card.hidden).toBe(true);
+    // (No picture ever loads in happy-dom: after 1.5 s the card comes without the scene.)
+    step(1700); expect(card.hidden).toBe(false); expect(card.classList.contains('benny-run-end')).toBe(true);
+    const tablet = card.querySelector('.benny-run-tablet')!;
+    expect(tablet.querySelector<HTMLImageElement>('img.benny-run-duo')!.src).toMatch(/fin-ecran-duo\.webp$/);
+    expect([...tablet.querySelectorAll('.benny-run-prize')].map(li => [...li.classList].find(c => c !== 'benny-run-prize'))).toEqual(['benny-run-metres', 'benny-run-time', 'benny-run-coin']);
+    expect([...card.querySelectorAll('.benny-run-buttons button')].map(b => b.textContent)).toEqual(['Rejouer', 'Quitter']);
   });
   it('pays the run when « Quitter » is pressed from the pause, then shows its end card (D2)', () => {
     const {activity, step, finished} = mount(50);

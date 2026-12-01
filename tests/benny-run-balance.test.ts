@@ -45,7 +45,7 @@ describe('Benny Rampage: what deals the bumps', () => {
     const g = quiet(); g.holes.push({from: g.distance + 3, to: g.distance + 40});
     run(g, 3000);
     expect(g.over).toBe(true); expect(g.endCause).toBe('decor'); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
-    expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({cause: 'decor', entity: {kind: 'hole'}});
+    expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({cause: 'decor', entity: {kind: 'hole'}, into: 'void'});
   });
   it('lets the bot replay a seed the same way', () => {
     expect(playBot(11, {maxMs: 30_000})).toEqual(playBot(11, {maxMs: 30_000}));

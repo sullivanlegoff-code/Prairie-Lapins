@@ -1,7 +1,7 @@
 import '../display/benny-run.css';
 import {FULLSCREEN_ACTIVITY_EVENT} from '../config/bennyFlightGameArt';
 import {advanceBennyRun, grantRunPower, BENNY_RUN, BENNY_RUN_SETTING_SHORT, comboMultiplier, floorHeight, ledgeHeight, platformAt, lanesAt, reach, settingAt, wallLane, dragonVisible, inAir, powerActive, runHeight, runInput, runSummary, sliding, startBennyRun, layRunMoment, layRunGuest, takeRunEvents, RUN_SETTINGS,
-  type BennyRun, type RunGuest, type RunEntity, type RunInput, type RunKind, type RunMoment, type RunPower, type RunSetting, type RunSummary, type TutorialStep, type WallSegment} from '../simulation/bennyRun';
+  type BennyRun, type RunGuest, type RunEntity, type RunEvent, type RunInput, type RunKind, type RunMoment, type RunPower, type RunSetting, type RunSummary, type TutorialStep, type WallSegment} from '../simulation/bennyRun';
 import {RUN_SIDES, type RunSidePicture} from '../config/bennyRunSides';
 import {pausableClock, settleCard} from './activityPause';
 import {RunTips, RunWords, WORD, type RunWord, type WordRank} from './bennyRunNotices';
@@ -18,6 +18,9 @@ import {rabbitBlinkArt} from '../config/rabbitBlinkArt';
 import {preferWebp} from '../display/webpTwins';
 import {BACK_LEAD_MS, CAVE, CHASE_CUES, CHASE_MS, newCaveShot, caveShot, waitingShot, type ChaseCueKind} from './bennyRunCave';
 import {createBennyIdle} from './bennyRunIdle';
+import {ART_WAIT_MS, ENDING_CUES, ENDING_MS, FADE_MS, SKIP_AFTER_MS, endingOf, endingShot, newEndingShot, type EndingKind} from './bennyRunEnding';
+import {EndingArt, type EndingExtras} from './bennyRunEndingArt';
+import ENDINGS from '../config/bennyRunEndings.json';
 
 // The run's tables (sizes, timings, decor, fog, words): src/ui/bennyRunLook.ts.
 import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, HOP_MS, HOP_HEIGHT, ROLL_TURN, GLIDE, WALL_TILT, WING_FPS, GALLOP_M,
@@ -158,6 +161,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   }
   /** The island's rabbits in the run (1 Dec. 2026): their atlases loaded when one is laid ahead, not with the run's. */
   const guestArt = guestPictures(import.meta.env.BASE_URL);
+  /** The endings' paintings (src/ui/bennyRunEndingArt.ts): asked for only as the run ends, let go with the run's. */
+  const endingArt = new EndingArt(import.meta.env.BASE_URL);
   /** Volant and Benny drawn together (his square at his own scale: sdrawn a little smaller, so that both stay under the top bar). */
   const CARRY_SCALE = .85;
   /** When Dadi turned the music on (clock), and where the rabbit on the road was last drawn (its bubble goes over it). */
@@ -297,7 +302,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     for (const name of DECOR) { const d = decor[name]; drop(d.image); free(d.near); free(d.far); decor[name] = {image: null, near: null, far: null}; }
     for (const s of strips.values()) { drop(s.image); for (const level of s.pic ?? []) free(level.el); s.image = null; s.pic = null; }
     for (const name of PAINTED) { drop(art[name].image); art[name] = {image: null, ready: false}; }
-    guestArt.release();
+    guestArt.release(); endingArt.release();
     drop(wingArt.image); Object.assign(wingArt, {image: null, frames: null, ready: false});
     for (const k of LAIR_PARTS) { const image = lair[k].image; if (image) image.onerror = null; drop(image); lair[k] = {image: null, ready: false, failed: false}; }
     if (cavePicture.image) cavePicture.image.onerror = null; drop(cavePicture.image); Object.assign(cavePicture, {image: null, ready: false, failed: false});
@@ -2589,7 +2594,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       case 'wallEnd': flashes.push({at: clock(), text: `Mur +${event.points}`, x: width / 2}); if (event.trail) { word('Traînée parfaite !', WORD.cheer, `${event.trail} pièces`); sound('power', 1.1); } break;
       case 'wallLeap': flashes.push({at: clock(), text: `Saut de mur +${event.points}`, x: width / 2}); sound('wall', 1 + .06 * Math.min(6, event.chain - 1));
         shakeFor('strike'); break;
-      case 'fall': word(splashed === g.at ? 'Plouf ! Dans l’eau !' : 'Oh non, un trou !', WORD.big); sound('bump', .7); break;
+      // Her fall's ending is asked for now, 0.7 s before she is caught.
+      case 'fall': word(splashed === g.at ? 'Plouf ! Dans l’eau !' : 'Oh non, un trou !', WORD.big); sound('bump', .7); endingArt.load(g.fellInto === 'water' ? 'eau' : 'chute'); break;
       // A hay bale burst into straw by her dash or her bubble: the painted burst, straws and dust thrown out.
       case 'burst': { const p = screenOf(g, event.entity), size = Math.max(40, p.s * 2.4);
         if (pieces(p.x, p.y - p.s * .4, ['burst'], 1, 30, size, {sheet: 'foin', fall: 0, grow: .45, life: 520, spin: .6, spread: .1, up: 0, fade: .6})) {
@@ -2637,7 +2643,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       case 'faster': if (event.pace === 1) tip('Vitesse de croisière… et ça accélère encore !'); else word('Plus vite !', WORD.big, `Allure ${event.pace}`); sound('power', 1.3); break;
       case 'setting': word(SETTING_NAMES[event.setting], WORD.big); settingBefore = shownSetting; shownSetting = event.setting; settingSince = clock(); break;
       case 'tutorial': showCoach(event.step, event.again); break;
-      case 'caught': finish(); break;
+      case 'caught': finish(event); break;
       // The island's rabbits (1 Dec. 2026): its line in a bubble as it shows; Volant takes her up, Dadi turns the music on; the
       // feathers fall and the flames light.
       case 'guestArrive': guestArt.load(event.guest.atlas); sound(event.guest.camp === 'benny' ? 'power' : 'whoosh', event.guest.camp === 'benny' ? 1.2 : .8); break;
@@ -2698,74 +2704,55 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.restore();
   }
   /**
-   * The end: a short gentle scene before the card (owner: « une scène douce où Benny et le Dragon se chamaillent »). The Dragon
-   * lands beside Benny, they tug at the treasure bag between them, puffs of smoke and little hearts, then a laugh. Shapes for now,
-   * until the painted scene; a tap skips it.
+   * The end: a painted scene before the card (owner, 1 Dec. 2026), one for each way the run ends (src/ui/bennyRunEnding.ts): the
+   * fall (a hole or the void, always the same: the Dragon catches Benny on her back), the water, the decor, a creature, a rabbit's
+   * trap. Nothing can be done during it; a tap (or Space, Enter) skips it after 1 s. Its paintings are loaded only now: if they are
+   * not there within 1.5 s, the card comes straight away. « Quitter » has no scene.
    */
-  const SQUABBLE_MS = 3400;
-  const SQUABBLE_LINES: [number, 'dragon' | 'benny', string][] = [
-    [300, 'dragon', 'Rends-moi mon trésor !'], [1300, 'benny', 'Juste une petite pièce…'], [2300, 'dragon', 'Bon… on refait la course ?'],
-  ];
-  let ending: {at: number; done: () => void} | null = null;
-  function squabble(c: CanvasRenderingContext2D, now: number): void {
-    const t = now - ending!.at, cx = width / 2, ground = height * .66, unit = Math.min(width, height) * .12;
-    c.fillStyle = 'rgba(40,24,14,.55)'; c.fillRect(0, 0, width, height);
-    c.fillStyle = 'rgba(255,240,210,.18)'; c.beginPath(); c.ellipse(cx, ground + unit * .3, unit * 3.4, unit * .7, 0, 0, Math.PI * 2); c.fill();
-    // The Dragon lands from above in the first half-second.
-    const land = Math.min(1, t / 500), tug = Math.sin(Math.max(0, t - 500) / 140) * unit * .18 * (t < 2400 ? 1 : Math.max(0, 1 - (t - 2400) / 400));
-    // Painted: the Dragon holding Benny (one picture), its middle at `centre`, dropping in from above.
-    const painted = art.dragon.ready, side = Math.min(width * .95, unit * 6.2), centre = ground + unit * .4 - (1 - land) * height * .5 - side / 2;
-    const dx = painted ? cx - unit * .5 : cx + unit * 1.4, dy = (painted ? ground - unit * 2.1 : ground - unit * .7) - (1 - land) * height * .5;
-    if (painted) {
-      c.save(); c.translate(cx, centre + side / 2); c.rotate(tug / unit * .08); paint(c, 'dragon', 'catch', 0, -side / 2, side); c.restore();
-    } else {
-    c.fillStyle = '#b58ad1';
-    for (const dir of [-1, 1]) { c.beginPath(); c.moveTo(dx + dir * unit * .4, dy - unit * .2); c.lineTo(dx + dir * unit * 1.2, dy - unit * (.9 + .3 * Math.abs(Math.sin(t / 110)))); c.lineTo(dx + dir * unit * .2, dy + unit * .1); c.fill(); }
-    c.fillStyle = '#9c2f3c'; c.beginPath(); c.ellipse(dx, dy, unit * .75, unit * .65, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#fff'; c.beginPath(); c.arc(dx - unit * .25, dy - unit * .15, unit * .1, 0, Math.PI * 2); c.fill();
-    }
-    // Benny, on the left, pulling the other way.
-    const bx = cx - unit * 1.4 + tug * .5, by = ground - unit * .5;
-    const speaker = (who: 'dragon' | 'benny') => painted ? (who === 'dragon' ? {x: cx - side * .1, y: centre - side * .35} : {x: cx + side * .3, y: centre - side * .02}) : (who === 'dragon' ? {x: dx, y: dy} : {x: bx, y: by});
-    if (!painted) { c.fillStyle = '#d99a5b'; c.beginPath(); c.ellipse(bx, by, unit * .55, unit * .6, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#7d6a5a'; c.fillRect(bx - unit * .3, by - unit * 1.05, unit * .14, unit * .5); c.fillRect(bx + unit * .12, by - unit * 1.05, unit * .14, unit * .5); }
-    // The treasure bag between them, tugged one way then the other.
-    const sx = cx + tug, sy = ground - unit * .45;
-    if (!painted) {
-    c.strokeStyle = '#6e4a2a'; c.lineWidth = 3; c.beginPath(); c.moveTo(bx + unit * .4, by); c.lineTo(sx, sy); c.lineTo(dx - unit * .6, dy + unit * .1); c.stroke();
-    c.fillStyle = '#c79a4a'; c.beginPath(); c.ellipse(sx, sy, unit * .42, unit * .38, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#f4c430'; for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(sx - unit * .2 + i * unit * .2, sy - unit * .38, unit * .09, 0, Math.PI * 2); c.fill(); }
-    }
-    // Puffs of smoke while they tug, then little hearts.
-    for (let i = 0; i < 6; i++) {
-      const k = ((t / 700 + i / 6) % 1), a = i * 1.7;
-      if (t > 500 && t < 2600 && !painted) { c.globalAlpha = .5 * (1 - k); c.fillStyle = '#f2e6d8'; c.beginPath(); c.arc(sx + Math.cos(a) * unit * (.5 + k), sy - unit * .2 - k * unit, unit * (.15 + .2 * k), 0, Math.PI * 2); c.fill(); }
-      if (t > 2400) { c.globalAlpha = Math.max(0, 1 - k); c.fillStyle = '#ff8fb1'; c.font = `${Math.round(unit * .4)}px system-ui`; c.textAlign = 'center'; c.fillText('♥', (painted ? cx + side * .28 : sx) + (i - 2.5) * unit * .4, (painted ? centre - side * .05 : sy) - unit * (.6 + k * 1.4)); }
-    }
-    c.globalAlpha = 1;
-    // Speech bubbles.
-    const said = SQUABBLE_LINES.filter(([at]) => t >= at).at(-1);
-    if (said) {
-      const [, who, text] = said, x = speaker(who).x, y = speaker(who).y - unit * 1.5;
-      c.font = `800 ${Math.round(Math.max(14, unit * .28))}px system-ui`; const w = Math.min(width - 24, c.measureText(text).width + 24), left = Math.max(12, Math.min(width - 12 - w, x - w / 2));
-      c.fillStyle = '#fff8e8'; c.strokeStyle = '#6b5a3a'; c.lineWidth = 2; c.beginPath(); c.roundRect(left, y - unit * .45, w, unit * .7, 12); c.fill(); c.stroke();
-      c.fillStyle = '#3b3326'; c.textAlign = 'center'; c.fillText(text, left + w / 2, y);
-    }
-    c.fillStyle = 'rgba(255,248,232,.8)'; c.font = '700 14px system-ui'; c.textAlign = 'center'; c.fillText('Touche l’écran pour passer', cx, height - 28);
+  let ending: {at: number; kind: EndingKind; started: number | null; cue: number; done: () => void} | null = null;
+  /** The scene last played, painted behind the end card (its last picture before the fade). */
+  let endingShown: EndingKind | null = null;
+  const endShot = newEndingShot();
+  const endingExtras: EndingExtras = {
+    ember: (c, x, y, side) => fitted(c, 'creatures', Math.floor(clock() / 110) % 2 ? 'ember-2' : 'ember-1', x, y + side / 2, side),
+    coin: (c, x, y, side) => fitted(c, 'pieces', coinFrame(clock(), 7), x, y + side / 2, side),
+  };
+  function skipEnding(): void {
+    if (!ending || clock() - ending.at < SKIP_AFTER_MS) return;
+    const done = ending.done; ending = null; done();
   }
   function endLoop(): void {
     if (!ending || !game) return;
-    const now = performance.now(); draw(clock()); const c = context; if (c) squabble(c, now);
-    if (now - ending.at >= SQUABBLE_MS) { const done = ending.done; ending = null; done(); return; }
+    const e = ending, now = clock();
+    if (e.started === null) {
+      // (The top bar is hidden during the scene, as in the cave.)
+      if (endingArt.ready(e.kind)) { e.started = now; endingShown = e.kind; layer.classList.add('benny-run-in-ending'); }
+      else if (endingArt.failed(e.kind) || now - e.at >= ART_WAIT_MS) { ending = null; e.done(); return; }
+    }
+    draw(now);
+    if (e.started !== null) {
+      const t = now - e.started, cues = ENDING_CUES[e.kind];
+      endingShot(e.kind, t, endShot); endShot.skippable = now - e.at >= SKIP_AFTER_MS;
+      while (e.cue < cues.length && cues[e.cue].at <= t) { const cue = cues[e.cue++]; sound(cue.sound, cue.pitch); }
+      if (context) endingArt.paint(context, endShot, width, height, endingExtras);
+      if (endShot.done) { ending = null; e.done(); return; }
+    }
     frame(endLoop);
   }
-  function finish(): void {
+  /** Behind the end card: the scene's last picture, once played. */
+  function endingBehind(): void {
+    if (!endingShown || !context || !endingArt.ready(endingShown)) return;
+    endingShot(endingShown, ENDING_MS[endingShown] - FADE_MS - 1, endShot); endShot.skippable = false;
+    endingArt.paint(context, endShot, width, height, endingExtras);
+  }
+  function finish(event: Extract<RunEvent, {type: 'caught'}>): void {
     if (!game) return;
     clearTimeout(stopTimer); time.resume(); sound('caught');
     running = false; tips.clear(); words.clear(); coinFlights = []; tally = {count: 0, last: -1e9}; layer.classList.remove('benny-run-chased'); notices();
     // Recorded now, before the scene (plan 1.3): leaving during the scene no longer loses the run; the card only shows it.
     settle();
-    ending = {at: performance.now(), done: showEnd}; frame(endLoop);
+    const kind = endingOf(event.cause, event.entity.kind, event.into); endingArt.load(kind); endingArt.loadCard();
+    ending = {at: clock(), kind, started: null, cue: 0, done: showEnd}; frame(endLoop);
   }
   /**
    * The end card, in the game's window (owner's look B): the score counts up, then the record springs; the loot (coins, pattes,
@@ -2807,12 +2794,13 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     if (!game) return;
     settle(); if (!settled) return;
     const {s, reward, record, previous} = settled;
-    hud(); draw(clock()); // The run as it stood, without the scene's words.
+    layer.classList.remove('benny-run-in-ending'); hud(); draw(clock()); endingBehind(); // The run as it stood (or the scene's last picture), without the scene's words.
     const again = button('Rejouer', () => start(), 'bennyRunAgain'); again.classList.add('benny-run-again');
     const quit = button('Quitter', close, 'bennyRunQuit'); quit.classList.add('secondary');
     const title = paragraph(stopped ? 'Course arrêtée : tu gardes tes gains !' : 'La Dragon a rattrapé Benny !', 'benny-run-title');
     // The score, counted up from 0; the record springs once it is reached.
     const big = paragraph('0', 'benny-run-big'), points = document.createElement('div'); points.className = 'benny-run-points'; points.append(big, paragraph('points', 'benny-run-unit'));
+    // (A record is pressed in the wax seal at the top of the tablet.)
     const recordLine = record ? paragraph(previous ? 'Nouveau record !' : 'Ton premier record !', 'benny-run-record') : best ? paragraph(`Ton record : ${best}`, 'benny-run-best') : null;
     const formerLine = record && previous ? paragraph(`L’ancien était de ${previous}.`, 'benny-run-best') : null;
     // The loot: the run's coins, and what they became.
@@ -2822,19 +2810,26 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       const li = document.createElement('li'); li.className = `benny-run-prize benny-run-${icon}`; const n = document.createElement('strong'); n.textContent = '0';
       li.append(n, paragraph(label, 'benny-run-prize-label')); loot.append(li); counted.push({el: n, to, from: 0, suffix});
     };
+    // The tablet (owner's choice 6B, 1 Dec. 2026): the Dragon and Benny on the left, the run's plaques on the right.
+    lootItem(s.metres, '', 'metres', 'm');
+    { const li = document.createElement('li'); li.className = 'benny-run-prize benny-run-time'; const n = document.createElement('strong');
+      n.textContent = `${Math.floor(s.seconds / 60)}:${String(s.seconds % 60).padStart(2, '0')}`; li.append(n, paragraph('min', 'benny-run-prize-label')); loot.append(li); }
     if (s.coins) lootItem(s.coins, '', 'coin', s.coins > 1 ? 'pièces' : 'pièce');
     if (reward.pattes > 0) lootItem(reward.pattes, '', 'pattes', 'pattes');
     if (reward.hearts > 0) lootItem(reward.hearts, '', 'heart', reward.hearts > 1 ? 'Cœurs' : 'Cœur');
     // The run's figures: only those that are not zero.
     const stats = document.createElement('ul'); stats.className = 'benny-run-stats';
-    stats.append(chip(`${s.metres} m`), chip(`${Math.floor(s.seconds / 60)} min ${String(s.seconds % 60).padStart(2, '0')} s`));
     for (const [n, text] of [[s.pots, plural(s.pots, 'pot') + (s.goldPots ? ` (${plural(s.goldPots, 'doré')})` : '')], [s.foes, plural(s.foes, 'créature')], [s.wallRuns, plural(s.wallRuns, 'mur')], [s.leaps, plural(s.leaps, 'bond')],
       [s.dodges, plural(s.dodges, 'esquive')], [s.challenges, plural(s.challenges, 'défi')], [s.bestCombo > 1 ? s.bestCombo : 0, `combo max ${s.bestCombo}`]] as const) if (n) stats.append(chip(text));
     // The points won in each setting crossed (the best one first).
     const parts = (Object.keys(s.bySetting) as RunSetting[]).filter(k => s.bySetting[k] > 0).sort((a, b) => s.bySetting[b] - s.bySetting[a]);
     const notes = [...(parts.length > 1 ? [parts.map(k => `${BENNY_RUN_SETTING_SHORT[k]} ${s.bySetting[k]}`).join(' · ')] : []), ...reward.notes,
       ...(reward.rewardedLeft === undefined ? [] : reward.rewardedLeft > 0 ? [`Encore ${reward.rewardedLeft} ${reward.rewardedLeft > 1 ? 'courses récompensées' : 'course récompensée'} aujourd’hui${reward.rewardedPerDay ? ` sur ${reward.rewardedPerDay}` : ''}.`] : reward.pattes > 0 ? ['C’était ta dernière course récompensée aujourd’hui : reviens demain !'] : [])];
-    showCard(title, points, ...(recordLine ? [recordLine] : []), ...(formerLine ? [formerLine] : []), ...(loot.childElementCount ? [loot] : []), stats, ...notes.map(n => paragraph(n, 'benny-run-rules')), again, quit);
+    const duo = document.createElement('img'); duo.className = 'benny-run-duo'; duo.alt = ''; duo.src = `${import.meta.env.BASE_URL}${ENDINGS.card.duo.url}`;
+    const tablet = document.createElement('div'); tablet.className = 'benny-run-tablet'; tablet.append(duo, loot);
+    const buttons = document.createElement('div'); buttons.className = 'benny-run-buttons'; buttons.append(again, quit);
+    showCard(title, ...(record && recordLine ? [recordLine] : []), points, ...(!record && recordLine ? [recordLine] : []), ...(formerLine ? [formerLine] : []), tablet,
+      ...(stats.childElementCount ? [stats] : []), ...notes.map(n => paragraph(n, 'benny-run-rules')), buttons);
     card.classList.add('benny-run-end');
     settleCard(card); again.focus();
     counting = {at: clock(), items: counted, then: () => { if (recordLine) recordLine.classList.add('show'); if (record) { sound('power'); } }};
@@ -2848,6 +2843,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     tips.clear(); words.clear(); comboShown = 0; livesLost = false; multShown = 1;
     slowLost = 0; slowUntil = 0; lastLoopAt = clock(); settingSince = -1e9; shownSetting = 'grotte'; gate = null;
     runBest = best; beaten = false; milestone = 0; metresBest = options.bestMetres?.() ?? 0; metresBeaten = false; score.classList.remove('benny-run-beaten');
+    ending = null; endingShown = null; endingArt.release(); layer.classList.remove('benny-run-in-ending');
     settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; boomAt = -1e9; guestSpot = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; splashes = []; splashed = -1; fx.reset(); powerFrom = -1e9; bubbleWas = false; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
     holesAnnounced = 0; lastHoleSeen = -1; geysersUp.clear(); rocksDown.clear(); ghosts = []; pounces = []; gustAt = null;
     inRun = true; stopped = false;
@@ -2918,7 +2914,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   }
   function close(): void {
     if (layer.hidden) return;
-    ending = null; counting = null; cave = null; caveShown(false);
+    ending = null; endingShown = null; counting = null; cave = null; caveShown(false); layer.classList.remove('benny-run-in-ending');
     clearTimeout(stopTimer); clearTimeout(countdown); countdown = undefined; clearTimeout(artWait); artWait = undefined;
     running = false; inRun = false; time.resume(); game = null; layer.hidden = true; tips.clear(); words.clear(); layer.classList.remove('benny-run-chased'); notices();
     window.dispatchEvent(new CustomEvent(FULLSCREEN_ACTIVITY_EVENT, {detail: false})); releaseArt(); options.onExit?.();
@@ -2958,8 +2954,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   let touch: {x: number; y: number; id: number; moved: boolean} | null = null;
   const way = (dx: number, dy: number): RunInput => Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
   canvas.addEventListener('pointerdown', event => {
-    // A tap skips the end scene.
-    if (ending) { event.preventDefault(); const done = ending.done; ending = null; done(); return; }
+    // A tap skips the end scene (after 1 s).
+    if (ending) { event.preventDefault(); skipEnding(); return; }
     // A touch in the cave starts the chase (it is not a gesture of the run); during the chase, nothing.
     if (cave) { event.preventDefault(); chase(); return; }
     event.preventDefault(); touch = {x: event.clientX, y: event.clientY, id: event.pointerId, moved: false}; }, {signal: abort.signal});
@@ -2995,6 +2991,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   document.addEventListener('keydown', event => {
     if (layer.hidden) return;
     if (event.key === 'Escape') { event.preventDefault(); quitRun(); return; }
+    if (ending && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); if (!event.repeat) skipEnding(); return; }
     // In the cave, Space or Enter starts the chase like a touch (only a new press, not a key held down from « C'est parti ! »).
     if (cave && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); if (!event.repeat) chase(); return; }
     const gesture = keys[event.key]; if (gesture && running) { event.preventDefault(); input(gesture); }

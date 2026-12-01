@@ -1,0 +1,345 @@
+{
+  "unit": 120,
+  "endings": {
+    "chute": {
+      "url": "assets/benny-run/fin-chute.webp",
+      "width": 1805,
+      "height": 789,
+      "frames": {
+        "benny-fall-1": [
+          865,
+          438,
+          164,
+          132,
+          1.078
+        ],
+        "benny-fall-2": [
+          1031,
+          438,
+          143,
+          102,
+          0.827
+        ],
+        "dragon-dive": [
+          0,
+          0,
+          399,
+          436,
+          3.59
+        ],
+        "dragon-brake": [
+          1289,
+          0,
+          514,
+          375,
+          3.08
+        ],
+        "fly-land": [
+          822,
+          0,
+          465,
+          394,
+          3.24
+        ],
+        "fly-up": [
+          401,
+          0,
+          419,
+          435,
+          3.58
+        ],
+        "fly-down": [
+          449,
+          438,
+          414,
+          339,
+          2.78
+        ],
+        "fly-glide": [
+          0,
+          438,
+          447,
+          351,
+          2.88
+        ]
+      }
+    },
+    "eau": {
+      "url": "assets/benny-run/fin-eau.webp",
+      "width": 1086,
+      "height": 363,
+      "frames": {
+        "benny-wet": [
+          963,
+          0,
+          121,
+          63,
+          0.511
+        ],
+        "dragon-blow": [
+          368,
+          0,
+          372,
+          360,
+          2.967
+        ],
+        "benny-puff": [
+          742,
+          0,
+          107,
+          126,
+          1.032
+        ],
+        "benny-puff-sulk": [
+          851,
+          0,
+          110,
+          94,
+          0.765
+        ],
+        "dragon-laugh": [
+          0,
+          0,
+          366,
+          363,
+          2.993
+        ]
+      }
+    },
+    "decor": {
+      "url": "assets/benny-run/fin-decor.webp",
+      "width": 1715,
+      "height": 363,
+      "frames": {
+        "benny-flat": [
+          1614,
+          0,
+          99,
+          111,
+          0.911
+        ],
+        "benny-dazed": [
+          1530,
+          0,
+          82,
+          124,
+          1.02
+        ],
+        "dragon-land": [
+          1079,
+          0,
+          449,
+          349,
+          2.88
+        ],
+        "dragon-hold-flat": [
+          0,
+          0,
+          390,
+          363,
+          2.993
+        ],
+        "dragon-hold-round": [
+          392,
+          0,
+          377,
+          363,
+          2.993
+        ],
+        "dragon-sit": [
+          771,
+          0,
+          306,
+          362,
+          2.987
+        ]
+      }
+    },
+    "creature": {
+      "url": "assets/benny-run/fin-creature.webp",
+      "width": 1515,
+      "height": 360,
+      "frames": {
+        "benny-startled": [
+          1123,
+          0,
+          113,
+          120,
+          0.981
+        ],
+        "benny-laugh-1": [
+          1375,
+          0,
+          138,
+          90,
+          0.735
+        ],
+        "benny-laugh-2": [
+          1238,
+          0,
+          135,
+          91,
+          0.741
+        ],
+        "dragon-pick": [
+          746,
+          0,
+          375,
+          301,
+          2.476
+        ],
+        "dragon-coin": [
+          0,
+          0,
+          292,
+          360,
+          2.972
+        ],
+        "dragon-takeoff": [
+          294,
+          0,
+          450,
+          356,
+          2.937
+        ]
+      }
+    },
+    "piege": {
+      "url": "assets/benny-run/fin-piege.webp",
+      "width": 2040,
+      "height": 343,
+      "frames": {
+        "benny-stop": [
+          1913,
+          0,
+          125,
+          117,
+          0.958
+        ],
+        "dragon-run": [
+          793,
+          0,
+          392,
+          289,
+          2.376
+        ],
+        "dragon-blow": [
+          1187,
+          0,
+          398,
+          242,
+          1.984
+        ],
+        "benny-soot": [
+          1695,
+          0,
+          107,
+          121,
+          0.989
+        ],
+        "benny-soot-blink": [
+          1587,
+          0,
+          106,
+          123,
+          1.008
+        ],
+        "benny-cough": [
+          1804,
+          0,
+          107,
+          121,
+          0.992
+        ],
+        "fly-up": [
+          0,
+          0,
+          394,
+          343,
+          2.824
+        ],
+        "fly-down": [
+          396,
+          0,
+          395,
+          300,
+          2.464
+        ]
+      }
+    }
+  },
+  "backdrops": {
+    "chute": {
+      "url": "assets/benny-run/fin-fond-chute.webp",
+      "width": 720,
+      "height": 1080
+    },
+    "gue": {
+      "url": "assets/benny-run/fin-fond-gue.webp",
+      "width": 720,
+      "height": 1080
+    },
+    "pilier": {
+      "url": "assets/benny-run/fin-fond-pilier.webp",
+      "width": 720,
+      "height": 1080
+    },
+    "prairie": {
+      "url": "assets/benny-run/fin-fond-prairie.webp",
+      "width": 720,
+      "height": 1080
+    }
+  },
+  "card": {
+    "cadre": {
+      "url": "assets/benny-run/fin-ecran-cadre.webp",
+      "width": 640,
+      "height": 982,
+      "slice": {
+        "top": 196,
+        "side": 64,
+        "bottom": 88
+      }
+    },
+    "sceau": {
+      "url": "assets/benny-run/fin-ecran-sceau.webp",
+      "width": 260,
+      "height": 256
+    },
+    "plaque": {
+      "url": "assets/benny-run/fin-ecran-plaque.webp",
+      "width": 420,
+      "height": 200
+    },
+    "vert": {
+      "url": "assets/benny-run/fin-ecran-vert.webp",
+      "width": 420,
+      "height": 203
+    },
+    "gris": {
+      "url": "assets/benny-run/fin-ecran-gris.webp",
+      "width": 300,
+      "height": 159
+    },
+    "drapeau": {
+      "url": "assets/benny-run/fin-ecran-drapeau.webp",
+      "width": 110,
+      "height": 115
+    },
+    "piece": {
+      "url": "assets/benny-run/fin-ecran-piece.webp",
+      "width": 110,
+      "height": 115
+    },
+    "sablier": {
+      "url": "assets/benny-run/fin-ecran-sablier.webp",
+      "width": 110,
+      "height": 115
+    },
+    "duo": {
+      "url": "assets/benny-run/fin-ecran-duo.webp",
+      "width": 513,
+      "height": 460
+    }
+  }
+}

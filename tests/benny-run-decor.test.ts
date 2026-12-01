@@ -66,6 +66,8 @@ describe('fords', () => {
     run(g, 1500); const events = takeRunEvents(g).map(e => e.type);
     expect(events).toContain('splash'); expect(events).toContain('fall');
     run(g, C.fallMs + 50); expect(g.over).toBe(true); expect(g.endCause).toBe('decor'); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
+    // (The end scene is told she fell into the water, not into the void.)
+    expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({entity: {kind: 'hole'}, into: 'water'});
     expect(waterAt(g, 1, f.from + 1)).toBe(f); expect(waterAt(g, 0, f.from + 1)).toBeUndefined();
   });
   it('is jumped from the bank, unharmed (its water never longer than a jump at the start speed)', () => {

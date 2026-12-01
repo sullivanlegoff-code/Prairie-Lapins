@@ -298,7 +298,9 @@ export type RunEvent =
   | {type: 'cleared'; entity: RunEntity; points?: number}
   | {type: 'bump'; entity: RunEntity; cause: HitCause}
   | {type: 'shield'; entity: RunEntity}
-  | {type: 'caught'; entity: RunEntity; cause: HitCause}
+  /** Caught by the Dragon: the run is over. After a fall (`entity.kind` 'hole'), `into` says where Benny fell (the run's endings,
+   *  1 Dec. 2026: the void or a ford's water do not end the same way). */
+  | {type: 'caught'; entity: RunEntity; cause: HitCause; into?: FellInto}
   | {type: 'power'; power: RunPower}
   /** The combo reached its top multiplier: a coin magnet for a few seconds. */
   | {type: 'frenzy'}
@@ -398,8 +400,8 @@ export interface BennyRun {
   holes: {from: number; to: number}[];
   /** Fords ahead (and just behind), and the plank bridges over a ravine (kept a while behind Benny: the drawing has them fall). */
   fords: Ford[]; bridges: {from: number; to: number}[];
-  /** When Benny fell into the void (null while on the road). */
-  fallFrom: number | null;
+  /** When Benny fell into the void (null while on the road), and into what. */
+  fallFrom: number | null; fellInto: FellInto | null;
   /** In the air over the void beside the road (she jumped, then swiped towards it): she falls unless she is back over the road when
    * the jump ends. */
   overVoid: Side | null;
@@ -517,7 +519,7 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
   const g: BennyRun = {
     seed: (seed >>> 0) || 1, startedAt: now, at: now, distance: 0, speed: C.speedStart, lanes, lane: Math.floor(lanes / 2), laneChangedAt: -Infinity, laneFrom: Math.floor(lanes / 2), rollHits: 0, kms: 0, baseLanes: lanes, zones: [], platforms: [], raised: null, ledges: [], pits: [], gusts: [], pace: 0, scoreBy: {grotte: 0, pont: 0, montagne: 0}, scored: 0,
     airFrom: 0, airUntil: 0, bounceUntil: -1, landHeight: 0, jumpFrom: 0, pound: false, poundFrom: 0, slideUntil: 0, wall: null,
-    entities: [], nextId: 1, nextSpawnZ: C.calmLen + C.firstAt, walls: [], wallsTo: {left: 0, right: 0}, holes: [], fords: [], bridges: [], fallFrom: null, overVoid: null, nextEdgeZ: C.edgeFrom, edge: null,
+    entities: [], nextId: 1, nextSpawnZ: C.calmLen + C.firstAt, walls: [], wallsTo: {left: 0, right: 0}, holes: [], fords: [], bridges: [], fallFrom: null, fellInto: null, overVoid: null, nextEdgeZ: C.edgeFrom, edge: null,
     setting: 'grotte', nextSettingAt: 0, moments: [], nextMomentAt: 0, lastMoment: null, upcoming: null, stumbleUntil: 0, lastBumpAt: null,
     active: null, score: 0, coins: 0, hearts: 0, pots: 0, goldPots: 0, foes: 0, wallRuns: 0, dodges: 0, leaps: 0, combo: 0, comboUntil: 0, bestCombo: 0,
     challenge: null, challengesDone: 0, nextChallengeAt: now + C.challengeFirstMs,
@@ -1312,9 +1314,9 @@ function followLanes(g: BennyRun): void {
 /** The gap Benny's feet are over (or the one at `z`), if any. */
 export const holeAt = (g: BennyRun, z = g.distance) => g.holes.find(h => h.from <= z && z < h.to);
 /** Into the void: a short fall, then the Dragon catches her and the run is over (see `tick`). */
-function plunge(g: BennyRun): void {
+function plunge(g: BennyRun, into: FellInto = 'void'): void {
   if (g.fallFrom !== null) return;
-  g.fallFrom = g.at; g.slideUntil = 0; g.pound = false; g.wall = null; g.events.push({type: 'fall', onto: null});
+  g.fallFrom = g.at; g.fellInto = into; g.slideUntil = 0; g.pound = false; g.wall = null; g.events.push({type: 'fall', onto: null});
 }
 /** Gusts on the mountain path: the warning as one comes, then the push when Benny reaches it. */
 function followGusts(g: BennyRun): void {
@@ -1333,7 +1335,7 @@ export const waterAt = (g: BennyRun, lane = g.lane, z = g.distance): Ford | unde
 /** Into the water of a ford, on foot (not in the air, on a wall, on a platform, flying or charging): a splash, then the fall. */
 function followFords(g: BennyRun): void {
   if (g.fallFrom === null && !g.wall && !g.raised && !inAir(g) && !powerActive(g, 'flight') && !powerActive(g, 'dash') && waterAt(g)) {
-    g.events.push({type: 'splash', lane: g.lane, z: g.distance}); plunge(g);
+    g.events.push({type: 'splash', lane: g.lane, z: g.distance}); plunge(g, 'water');
   }
   g.fords = g.fords.filter(f => f.to > g.distance - 10);
 }
@@ -1363,6 +1365,8 @@ const isFoe = (e: RunEntity) => e.kind === 'flyer' || RUN_FOES.includes(e.kind a
  *  or the water of a ford). */
 // (Since 1 Dec. 2026 also `lapin`: a trap laid by a rabbit of the island on the Dragon's side, Phoenix's feathers or Feu's flames.)
 export type HitCause = 'decor' | 'creature' | 'lapin';
+/** Where a fall ends: in the void (a gap, a pit, the side of the road) or in the water of a ford. */
+export type FellInto = 'void' | 'water';
 export const hitCause = (e: RunEntity): HitCause => e.guest ? 'lapin' : isFoe(e) ? 'creature' : 'decor';
 const strikable = (e: RunEntity) => e.kind === 'pot' || isFoe(e);
 /** The nearest pot or creature (or only creature) in `lane`, from just behind Benny to `reach` m ahead. */
@@ -1534,7 +1538,7 @@ function meet(g: BennyRun, e: RunEntity): void {
 
 function tick(g: BennyRun): void {
   // Falling: the drop, then the Dragon catches her and the run is over.
-  if (g.fallFrom !== null) { if (g.at - g.fallFrom >= C.fallMs) { g.over = true; g.endCause = 'decor'; g.events.push({type: 'caught', entity: {id: 0, kind: 'hole', lane: g.lane, z: g.distance}, cause: 'decor'}); } return; }
+  if (g.fallFrom !== null) { if (g.at - g.fallFrom >= C.fallMs) { g.over = true; g.endCause = 'decor'; g.events.push({type: 'caught', entity: {id: 0, kind: 'hole', lane: g.lane, z: g.distance}, cause: 'decor', into: g.fellInto ?? 'void'}); } return; }
   const dt = C.step / 1000, eventsBefore = g.events.length;
   // The ramp, the settings, the challenges and the big moments (counted from `paceFrom`) wait during the calm start and the tutorial.
   if (g.tutorial || inCalmStart(g)) { g.paceFrom += C.step; g.nextSettingAt += C.step; g.nextChallengeAt += C.step; g.nextGuestAt += C.step; }
