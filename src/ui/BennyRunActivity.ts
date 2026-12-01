@@ -77,7 +77,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
 <p class="benny-run-tip" aria-live="polite" hidden></p>
 <p class="benny-run-pop" aria-hidden="true"></p>
 <p class="benny-run-prompt" data-benny-run-prompt hidden>Touche pour commencer à jouer</p>
-<button type="button" class="benny-run-leave" data-benny-run-leave aria-label="Quitter" hidden>✕</button>
+<button type="button" class="benny-run-leave kit-bare" data-benny-run-leave aria-label="Quitter" hidden>✕</button>
 <div class="benny-run-card" data-benny-run-card></div>
 <div class="benny-run-turn" data-benny-run-turn hidden><div class="benny-run-phone" aria-hidden="true"></div><p>Tourne ton iPhone à la verticale pour jouer à Benny Rampage</p></div>`;
   host.append(layer);
