@@ -1049,7 +1049,7 @@
     },
     "anchor": "feet",
     "pockets": 0,
-    "bytes": 59216
+    "bytes": 58560
   },
   "invite-dadi": {
     "image": "assets/benny-run/invite-dadi.webp",
@@ -1082,7 +1082,7 @@
     },
     "anchor": "feet",
     "pockets": 0,
-    "bytes": 57604
+    "bytes": 58242
   },
   "invite-phoenix": {
     "image": "assets/benny-run/invite-phoenix.webp",
@@ -1121,7 +1121,7 @@
     },
     "anchor": "feet",
     "pockets": 0,
-    "bytes": 40900
+    "bytes": 40798
   },
   "invite-feu": {
     "image": "assets/benny-run/invite-feu.webp",
@@ -1166,6 +1166,6 @@
     },
     "anchor": "feet",
     "pockets": 0,
-    "bytes": 38856
+    "bytes": 38174
   }
 }
