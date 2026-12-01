@@ -6,11 +6,14 @@
 import {BENNY_RUN, BENNY_RUN_SETTING_SHORT, lanesAt, type BennyRun, type ChallengeKind, type RunPower, type RunSetting} from '../simulation/bennyRun';
 import {RUN_SIDES, type RunSidePicture} from '../config/bennyRunSides';
 /** The paintings' frames (scripts/prepare-benny-run-art.mjs): Benny's square stands her on its bottom, the Dragon's is centred on her body. */
-export type PaintedName = 'benny' | 'benny-moves' | 'benny-strike' | 'benny-roll' | AnimSheet | 'dragon' | 'creatures' | 'creatures-lave' | 'creatures-neige' | 'attaques' | 'chests' | 'objets' | 'pieces' | 'obstacles' | 'eclats';
+export type PaintedName = 'benny' | 'benny-moves' | 'benny-strike' | 'benny-roll' | AnimSheet | 'dragon' | 'creatures' | 'creatures-lave' | 'creatures-neige' | 'attaques' | 'chests' | 'objets' | 'pieces' | 'obstacles' | 'eclats' | MeadowSheet;
+/** The meadow's decor (owner's picks of 30 Nov. 2026, scripts/prepare-benny-run-art.mjs): the rolling hay bale, the rope bridge, the
+ *  ruins, the ford's stones and splash. */
+export type MeadowSheet = 'foin' | 'pont' | 'ruines' | 'gue';
 /** Benny's detailed animation (17 Nov.): her gallop, her wall-run, her leans, her actions (see scripts/prepare-benny-run-art.mjs). */
 export type AnimSheet = 'benny-galop' | 'benny-saut' | 'benny-coup' | 'benny-mur-a' | 'benny-mur-b' | 'benny-actions' | 'benny-actions2';
 export const ANIM: AnimSheet[] = ['benny-galop', 'benny-saut', 'benny-coup', 'benny-mur-a', 'benny-mur-b', 'benny-actions', 'benny-actions2'];
-export const PAINTED: PaintedName[] = [...ANIM, 'benny', 'benny-moves', 'benny-strike', 'benny-roll', 'dragon', 'creatures', 'creatures-lave', 'creatures-neige', 'attaques', 'chests', 'objets', 'pieces', 'obstacles', 'eclats'];
+export const PAINTED: PaintedName[] = [...ANIM, 'benny', 'benny-moves', 'benny-strike', 'benny-roll', 'dragon', 'creatures', 'creatures-lave', 'creatures-neige', 'attaques', 'chests', 'objets', 'pieces', 'obstacles', 'eclats', 'foin', 'pont', 'ruines', 'gue'];
 /** The run's coin (owner, 17 Nov.: « similaire à celle du jeu de lapin mais adapté »): the game's paw coin, turning once every
  *  `COIN_SPIN_MS`, each coin at its own point of the turn. */
 export const COIN_SPIN_MS = 760;
@@ -100,7 +103,7 @@ export const FENCE_BACK_NEAR = 25;
 export const SIDE_THINGS = false;
 /** The paintings of the ground drawn by the graphics card: the meadow, the road's slabs, a bridge's planks. */
 export const FLOOR_PICTURES: readonly DecorName[] = ['decor-herbe', 'decor-dalles', 'decor-planches', 'decor-champ', 'decor-brins'];
-export const DECOR = ['decor-planches', 'decor-herbe', 'decor-falaise', 'decor-dalles', 'decor-dalles-lave', 'decor-dalles-neige', 'decor-socle-framboise', 'decor-corps-creme', 'decor-corps-ocre', 'decor-lave-pierre', 'decor-lave-sol', 'decor-neige-pierre', 'decor-neige-sol', 'decor-lave-socle-sombre', 'decor-lave-corps-basalte', 'decor-lave-corps-roche', 'decor-neige-socle-bois', 'decor-neige-corps-pierre', 'decor-neige-corps-roche', 'decor-bord', 'decor-bord-lave', 'decor-bord-neige', 'decor-arche-prairie', 'decor-arche-lave', 'decor-arche-neige', 'decor-champ', 'decor-brins'] as const;
+export const DECOR = ['decor-planches', 'decor-herbe', 'decor-falaise', 'decor-dalles', 'decor-dalles-lave', 'decor-dalles-neige', 'decor-socle-framboise', 'decor-corps-creme', 'decor-corps-ocre', 'decor-lave-pierre', 'decor-lave-sol', 'decor-neige-pierre', 'decor-neige-sol', 'decor-lave-socle-sombre', 'decor-lave-corps-basalte', 'decor-lave-corps-roche', 'decor-neige-socle-bois', 'decor-neige-corps-pierre', 'decor-neige-corps-roche', 'decor-bord', 'decor-bord-lave', 'decor-bord-neige', 'decor-arche-prairie', 'decor-arche-lave', 'decor-arche-neige', 'decor-champ', 'decor-brins', 'decor-eau', 'gue-berge-pres', 'gue-berge-loin'] as const;
 export type DecorName = typeof DECOR[number];
 /** The run's decor tiles (for the tests). */
 export const BENNY_RUN_DECOR: readonly string[] = DECOR;
@@ -110,14 +113,16 @@ export type StripLevel = {el: CanvasImageSource; w: number; h: number};
 export type StripPicture = StripLevel[];
 export const STRIP_LEVELS = 4;
 export const stripKey = (p: RunSidePicture) => `${p.file}:${p.crop ?? ''}`;
-export const SIDE_PICTURES = [...new Map([RUN_SIDES.grass, RUN_SIDES.fence, RUN_SIDES.wall].flatMap(s => Object.values(s.picture) as RunSidePicture[]).map(p => [stripKey(p), p])).values()];
+/** The ruined wall of the ruins (owner's pick of 30 Nov. 2026, ruins A: cream stone and ivy), the face of a wall to run on there. */
+export const RUIN_WALL: RunSidePicture = {file: 'ruines-mur'};
+export const SIDE_PICTURES = [...new Map([...[RUN_SIDES.grass, RUN_SIDES.fence, RUN_SIDES.wall].flatMap(s => Object.values(s.picture) as RunSidePicture[]), RUIN_WALL].map(p => [stripKey(p), p])).values()];
 /**
  * What is prepared for a run (lot 2.4, 23 Nov. 2026: about 100 MB prepared, much of it never drawn): a decor picture drawn whole (the
  * arches, the sheets of the things on the verges, the field's top and blades, which only the graphics card draws) gets no tiled near
  * and far copies; the sheets of the things on the verges are not even loaded while those are set aside (SIDE_THINGS); the strips of
  * tall grass are not prepared where the graphics card draws the field.
  */
-export const WHOLE_DECOR: ReadonlySet<string> = new Set(['decor-bord', 'decor-bord-lave', 'decor-bord-neige', 'decor-arche-prairie', 'decor-arche-lave', 'decor-arche-neige', 'decor-champ', 'decor-brins']);
+export const WHOLE_DECOR: ReadonlySet<string> = new Set(['decor-bord', 'decor-bord-lave', 'decor-bord-neige', 'decor-arche-prairie', 'decor-arche-lave', 'decor-arche-neige', 'decor-champ', 'decor-brins', 'gue-berge-pres', 'gue-berge-loin']);
 export const VERGE_SHEETS: ReadonlySet<string> = new Set(['decor-bord', 'decor-bord-lave', 'decor-bord-neige']);
 export const GRASS_STRIPS: ReadonlySet<string> = new Set((Object.values(RUN_SIDES.grass.picture) as RunSidePicture[]).map(stripKey));
 /** Whether a decor picture is loaded for a run, and whether it gets tiled copies. */
@@ -238,7 +243,7 @@ export const LABEL_UNTIL = 3;
 /** A hint the first time each newer obstacle comes into sight (once per device). */
 export const HINTS = {
   rock: 'Éboulement ! Saute les rochers ou prends le couloir libre.', geyser: 'Geysers de lave : on ne les saute pas, contourne-les !',
-  fire: 'Boules de feu : saute-les ou écarte-toi !', snow: 'Boules de neige : saute-les ou écarte-toi !', cart: 'Wagonnets fous : trop hauts, écarte-toi !',
+  fire: 'Boules de feu : saute-les ou écarte-toi !', bale: 'Des bottes de foin dévalent : saute-les ou écarte-toi !', snow: 'Boules de neige : saute-les ou écarte-toi !', cart: 'Wagonnets fous : trop hauts, écarte-toi !',
   pit: 'Le sol craque ! Saute la fosse ou change de couloir.', spring: 'Un tremplin ! Passe dessus pour bondir par-dessus les piliers.', gold: 'Un pot doré ! Frappe-le : il vaut cinq pots.', platform: 'Une plateforme : atterris dessus depuis le tremplin pour monter !',
   edge: 'Plus de mur : ne glisse pas dans le vide ! En sautant, tu peux passer au-dessus.',
 } as const;
@@ -266,6 +271,15 @@ export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : 
  * stone pillar, too tall to jump, still under a springboard's bounce. Only their drawing: the rules keep theirs in bennyRun.ts.
  */
 export const OBSTACLE_HIGH = {barrier: .85, beamUnder: 1.1, beamLog: .6, beamRoof: 3.6, pillar: 5.4} as const;
+/** The meadow's decor drawn (30 Nov. 2026): the low arch of the ruins, `RUIN_ARCH_HIGH` m tall over the road (its opening lower than
+ *  Benny: rolling is the way under); the coping of a ruined wall to run on at `RUIN_TOP` of its face's height. The ford's water: one
+ *  painted tile covers `WATER_TILE` m and flows across the road at `WATER_FLOW` m/s; its banks lie `BANK_DEEP` m deep along the road. The
+ *  rope bridge: its deck repeats every `DECK_M` m and gives way `DECK_BEHIND` m behind Benny, a piece falling over `DECK_FALL_MS`. */
+export const RUIN_ARCH_HIGH = 2.7, RUIN_TOP = .97, WATER_TILE = 3, WATER_FLOW = .45, BANK_DEEP = 1.3, DECK_M = 3.6, DECK_BEHIND = 2.5, DECK_FALL_MS = 520;
+/** The hay bale rolling: its four pictures go round once every `BALE_TURN_M` m it rolls, and it bounces once every `BALE_HOP_M` m. */
+export const BALE_TURN_M = 2.2, BALE_HOP_M = 1.1;
+/** The bridge's post (painted with the deck, at its scale): its width as a share of the deck's, measured on the sheet (103 / 260 px). */
+export const POST_SHARE = .4;
 /** How far ahead (m) a row of pillars across the whole road starts lighting up the wall to run on beside it. */
 export const WALL_CUE_FROM = 55;
 /** Said the first time in a run that a row of pillars bars the whole road (while she has not run on a wall yet). */

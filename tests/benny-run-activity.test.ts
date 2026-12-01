@@ -242,3 +242,45 @@ describe('« Benny Rampage » screen', () => {
     expect(activity.playing).toBe(false);
   });
 });
+
+/** The meadow's decor of 30 Nov. 2026 drawn through a 2D context that answers everything (happy-dom draws nothing), every picture
+ *  loading at once: the paintings it draws from are noted by their file. */
+describe('« Benny Rampage »: the meadow’s decor on the screen', () => {
+  const descriptors = (['src', 'complete', 'naturalWidth', 'naturalHeight', 'decode'] as const).map(k => [k, Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, k)] as const);
+  afterEach(() => { for (const [k, d] of descriptors) { if (d) Object.defineProperty(HTMLImageElement.prototype, k, d); else delete (HTMLImageElement.prototype as unknown as Record<string, unknown>)[k]; } vi.restoreAllMocks(); });
+  function paintedCanvas(): Set<string> {
+    const drawn = new Set<string>(), gradient = {addColorStop: () => undefined, setTransform: () => undefined};
+    const k2d = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (target, name) => name in target ? target[name] : name === 'createRadialGradient' || name === 'createLinearGradient' || name === 'createPattern' ? () => gradient
+        : name === 'drawImage' ? (image: {src?: string}) => { if (image?.src) drawn.add(image.src); } : name === 'measureText' ? () => ({width: 10}) : name === 'getTransform' ? () => ({a: 1, b: 0, c: 0, d: 1, e: 0, f: 0}) : () => undefined,
+      set: (target, name, value) => { target[name] = value; return true; },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => kind === '2d' ? k2d : null) as never);
+    // Every picture loads at once (a moment after its address is set).
+    const own = new WeakMap<HTMLImageElement, string>();
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {configurable: true, get(this: HTMLImageElement) { return own.get(this) ?? ''; },
+      set(this: HTMLImageElement, value: string) { own.set(this, value); if (value) setTimeout(() => this.onload?.(new Event('load')), 0); }});
+    for (const [k, v] of [['complete', true], ['naturalWidth', 256], ['naturalHeight', 64]] as const) Object.defineProperty(HTMLImageElement.prototype, k, {configurable: true, get: () => v});
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', {configurable: true, value: () => Promise.resolve()});
+    return drawn;
+  }
+  const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  it('draws a rolling hay bale, a ford, a rope bridge falling behind Benny and the ruins from their paintings, and their burst and splash', async () => {
+    const drawn = paintedCanvas();
+    const {activity, step} = mount(50);
+    document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100); await settle(); step(50); await settle();
+    const g = activity.game!, d = g.distance, other = g.lane === 0 ? 2 : 0;
+    g.nextSpawnZ = Infinity; g.holes = []; g.pits = [];
+    const bale = {id: 9101, kind: 'fireball' as const, lane: other, z: d + 30, bale: true, rolling: true};
+    g.entities = [bale, {id: 9102, kind: 'pillar', lane: other, z: d + 45, ruin: true}, {id: 9103, kind: 'barrier', lane: other, z: d + 50, rock: 'up', ruin: true},
+      {id: 9104, kind: 'beam', lane: other, z: d + 55, ruin: true}];
+    g.fords = [{from: d + 8, to: d + 13, stones: [g.lane], jump: {from: d + 10, to: d + 10.5}}];
+    g.bridges = [{from: d - 20, to: d + 40}];
+    g.walls.push({side: 'left', from: d, to: d + 60, runnable: true, ruin: true});
+    step(300);
+    g.events.push({type: 'burst', entity: bale}, {type: 'splash', lane: g.lane, z: g.distance});
+    step(200);
+    for (const file of ['foin', 'gue', 'pont', 'ruines', 'gue-berge-pres', 'gue-berge-loin']) expect([...drawn].some(url => url.endsWith(`assets/benny-run/${file}.webp`)), file).toBe(true);
+    expect(g.over).toBe(false);
+  });
+});

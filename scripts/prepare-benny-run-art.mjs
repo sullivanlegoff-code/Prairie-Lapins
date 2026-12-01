@@ -90,6 +90,18 @@ export const CHARACTERS = {
   // golden one, a wood splinter, a stone chip; a big and a small puff of dust, a four-point spark, an eight-point impact star.
   // (No white pocket cleared: the sparks' hearts are nearly white.)
   eclats: {sheet: 'sheet-eclats.png', frames: ['pot-1', 'pot-2', 'pot-3', 'pot-4', 'gold-1', 'gold-2', 'wood', 'stone', 'dust-big', 'dust-small', 'spark', 'star'], size: 128, columns: 4, rows: 3, fit: true, cells: 4, pocket: 1e9},
+  // The meadow's decor (owner's picks of 30 Nov. 2026, sources in output/imagegen/rampage-decor-final-v1): the golden hay bale with its
+  // red twine rolling over in four pictures, burst into straw, its dust and straws; the rope bridge's deck (it repeats along the road),
+  // the same giving way in three pictures, a post; the ruins' pillar, the stone falling and landed, the low arch; the ford's three flat
+  // stones and the splash in four pictures. `alpha`: the sheet is already transparent (its light dust and foam would be eaten by a
+  // cut-out of the white), so nothing is cut out of it.
+  foin: {sheet: 'sheet-foin.png', frames: ['roll-1', 'roll-2', 'roll-3', 'roll-4', 'burst', 'dust'], size: 200, columns: 4, rows: 2, fit: true, cells: 4, alpha: true},
+  // (All five in one square, the deck's: the deck keeps a sharp picture, the post its painted size beside it; every frame gives the
+  // deck's width and height as its size.)
+  pont: {sheet: 'sheet-pont.png', frames: ['deck', 'fall-1', 'fall-2', 'fall-3', 'post'], size: 320, columns: 5, fit: true, cells: 5, alpha: true, shared: true},
+  ruines: {sheet: 'sheet-ruines.png', frames: ['pillar', 'rock-air', 'rock-down', 'arch'], size: 256, columns: 4, fit: true, cells: 4, alpha: true},
+  // (The ford's pictures in one square too: the splash keeps one scale from one picture to the next, and the stones' size beside it.)
+  gue: {sheet: 'sheet-gue.png', frames: ['stone-1', 'stone-2', 'stone-3', 'splash-1', 'splash-2', 'splash-3', 'splash-4'], size: 256, columns: 4, rows: 2, fit: true, cells: 4, alpha: true, shared: true},
 };
 /** A blot smaller than this share of the biggest one is a speck (a stray stroke, a crumb), not a drawing. */
 const SPECK = .04;
@@ -208,7 +220,9 @@ const config = {}, atlases = {};
 for (const [name, character] of Object.entries(CHARACTERS)) {
   if (ONLY && !ONLY.includes(name)) continue;
   const sheet = read(`${SOURCES}/${character.sheet}`);
-  cutOut(sheet, 'light'); const pockets = clearPockets(sheet, character.pocket);
+  // (A sheet already transparent keeps its alpha as it is: no cut-out, no pocket cleared.)
+  if (!character.alpha) cutOut(sheet, 'light');
+  const pockets = character.alpha ? 0 : clearPockets(sheet, character.pocket);
   if (name.startsWith('benny')) recolour(sheet, referenceStats);
   const {label, list} = blots(sheet, character.rows, character.cells);
   if (list.length !== character.frames.length) throw Error(`${character.sheet}: ${list.length} drawings found, ${character.frames.length} expected`);
