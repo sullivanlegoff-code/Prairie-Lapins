@@ -27,10 +27,10 @@ describe('hay bales rolling down the meadow', () => {
     const bale = place(g, 'fireball', 1, 50, {bale: true});
     until(g, () => bale.z - g.distance < 3); expect(bale.rolling).toBe(true);
     runInput(g, g.at, 'up'); run(g, 800);
-    expect(g.lastBumpAt).toBeNull(); expect(g.hits).toEqual({decor: 0, creature: 0});
+    expect(g.lastBumpAt).toBeNull(); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
     place(g, 'fireball', 1, 20, {bale: true}); run(g, 1500);
     expect(takeRunEvents(g).find(e => e.type === 'bump')).toMatchObject({cause: 'decor', entity: {bale: true}});
-    expect(g.hits).toEqual({decor: 1, creature: 0});
+    expect(g.hits).toEqual({decor: 1, creature: 0, lapin: 0});
   });
   it('a step aside lets it roll past', () => {
     const g = quiet(); run(g, C.introMs);
@@ -43,7 +43,7 @@ describe('hay bales rolling down the meadow', () => {
     const bale = place(g, 'fireball', 1, 30, {bale: true}); run(g, 2500);
     const events = takeRunEvents(g);
     expect(events).toContainEqual({type: 'burst', entity: bale});
-    expect(g.entities).not.toContain(bale); expect(g.lastBumpAt).toBeNull(); expect(g.hits).toEqual({decor: 0, creature: 0});
+    expect(g.entities).not.toContain(bale); expect(g.lastBumpAt).toBeNull(); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
   });
   it('a fireball, a snowball or a cart never bursts', () => {
     const g = quiet(); run(g, C.introMs); g.active = {power: 'dash', until: Infinity};
@@ -65,7 +65,7 @@ describe('fords', () => {
     const g = quiet(); run(g, C.introMs); const f = ford(g, 10, [0]);
     run(g, 1500); const events = takeRunEvents(g).map(e => e.type);
     expect(events).toContain('splash'); expect(events).toContain('fall');
-    run(g, C.fallMs + 50); expect(g.over).toBe(true); expect(g.endCause).toBe('decor'); expect(g.hits).toEqual({decor: 0, creature: 0});
+    run(g, C.fallMs + 50); expect(g.over).toBe(true); expect(g.endCause).toBe('decor'); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
     expect(waterAt(g, 1, f.from + 1)).toBe(f); expect(waterAt(g, 0, f.from + 1)).toBeUndefined();
   });
   it('is jumped from the bank, unharmed (its water never longer than a jump at the start speed)', () => {

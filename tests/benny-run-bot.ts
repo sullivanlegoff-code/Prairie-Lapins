@@ -10,6 +10,8 @@
  * barriers, rolling balls (hay bales too) and short gaps, rolls under beams, steps aside from pillars, carts and pits, runs up a wall
  * before a row of three pillars or a long gap, and picks up only what lies in its way. The water of a ford is a pit in each lane without
  * stones (it goes to the stones, else jumps), the water between two stones a gap to jump. Its own draw is seeded: a seed plays the same run.
+ * The rabbits of the island (1 Dec. 2026): Phoenix's feathers and Feu's flames are jumped like barriers; a helper (Volant, Dadi) is
+ * gone to `guestChance` of the time (the edge lane beside it, when it is safe), otherwise left alone.
  */
 import {advanceBennyRun, BENNY_RUN as C, floorHeight, holeAt, inAir, ledgeHeight, pitAt, reach, runInput, runnableAt, sliding, startBennyRun, waterAt,
   type BennyRun, type HitCause, type RunEntity, type RunFoe, type RunEvent, type RunInput, RUN_FOES} from '../src/simulation/bennyRun';
@@ -25,6 +27,8 @@ export interface BotOptions {
   missChance: number; lateMs: number;
   /** Share of creatures the bot goes to strike. */
   strikeChance: number;
+  /** Share of the helpers (Volant, Dadi) the bot goes to. */
+  guestChance: number;
   /** The shortest time between two gestures. */
   gestureGapMs: number;
   /** The bot's own seed is the run's seed mixed with this. */
@@ -33,7 +37,7 @@ export interface BotOptions {
   trace?: (g: BennyRun, events: RunEvent[]) => void;
 }
 export const BOT_DEFAULTS: BotOptions = {
-  maxMs: 300_000, lookMs: 1100, reactMs: 250, reactSpread: 80, reactMin: 120, missChance: .08, lateMs: 300, strikeChance: .85, gestureGapMs: 90, botSalt: 0x5eed,
+  maxMs: 300_000, lookMs: 1100, reactMs: 250, reactSpread: 80, reactMin: 120, missChance: .08, lateMs: 300, strikeChance: .85, guestChance: .5, gestureGapMs: 90, botSalt: 0x5eed,
 };
 
 export interface BotResult {
@@ -47,6 +51,11 @@ export interface BotResult {
   roadMetres: number;
   /** The big moments Benny reached, by kind. */
   moments: Record<string, number>;
+  /** The rabbits of the island that showed, in order: who, when (ms of game time), on which side, and how it ended (a helper:
+   *  `helped` or `missed`; a trap: `trap` once it fell). */
+  guests: {species: string; at: number; pace: number; side: string; state: string}[];
+  /** The run's time past the calm start (ms): the pace of the speed ramp. */
+  pace: number;
 }
 
 const isFoe = (e: RunEntity) => e.kind === 'flyer' || RUN_FOES.includes(e.kind as RunFoe);
@@ -74,6 +83,11 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
   const things = new Map<number, {foe: boolean; row: string; z: number}>();
   const gaps = new Map<string, {from: number; to: number}>();
   const moments = new Map<number, string>();
+  const guests: BotResult['guests'] = [];
+  /** Where each rabbit of the island waited or laid its trap, by the start of its stretch. */
+  const guestPlaces = new Map<number, number>();
+  /** Whether the bot goes to the helper that showed at this distance (drawn once for each). */
+  const goes = new Map<number, boolean>();
   let lastGesture = -Infinity;
 
   const notice = (key: string, foe = false) => {
@@ -99,7 +113,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
       let need: Need | null = null;
       // (A chest thrown on by a first blow flies ahead: it is answered once it lies still again, dazed.)
       if (isFoe(e)) need = e.knock ? null : 'strike';
-      else if (e.kind === 'barrier') need = 'jump';
+      else if (e.kind === 'barrier' || e.kind === 'feather' || e.kind === 'flame') need = 'jump';
       else if (e.kind === 'fireball') need = e.cart ? 'avoid' : 'jump';
       else if (e.kind === 'beam') need = 'roll';
       else if (e.kind === 'pillar') need = 'avoid';
@@ -138,7 +152,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
     if (lane < 0 || lane >= g.lanes) return false;
     if (!inAir(g) && ledgeHeight(g, lane, g.distance) - floorHeight(g) > C.stepMax) return false;
     if (pitAt(g, lane, g.distance) || waterAt(g, lane, g.distance)) return false;
-    return !list.some(x => x.lane === lane && (x.need === 'avoid' || (x.need === 'jump' && x.e?.kind !== 'barrier' && x.e?.kind !== 'fireball' && x.t < .15)) && x.t <= until && !springBefore(lane, x.t))
+    return !list.some(x => x.lane === lane && (x.need === 'avoid' || (x.need === 'jump' && !['barrier', 'fireball', 'feather', 'flame'].includes(x.e?.kind ?? '') && x.t < .15)) && x.t <= until && !springBefore(lane, x.t))
       && !g.pits.some(p => p.open && p.lane === lane && p.from - g.distance < 2 && p.to > g.distance)
       && !g.fords.some(f => !f.stones.includes(lane) && f.from - g.distance < 2 && f.to > g.distance);
   }
@@ -157,6 +171,13 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
     if (!urgent && !inAir(g)) {
       const foe = list.find(x => x.need === 'strike' && x.lane !== null && Math.abs(x.lane - lane) === 1 && seen.get(x.key)!.strike && x.z - g.distance <= reach(g) && x.z - g.distance > -C.hitHalf);
       if (foe && laneSafe(list, foe.lane!, .6)) { press(foe.lane! < lane ? 'left' : 'right'); return; }
+    }
+    // A helper waiting beside the road: the bot goes to it `guestChance` of the time, into the edge lane beside it when that is safe.
+    const q = g.guest;
+    if (q && q.state === 'waiting' && !urgent && !inAir(g)) {
+      if (!goes.has(q.from)) goes.set(q.from, rnd() < o.guestChance);
+      const want = q.side === 'left' ? 0 : g.lanes - 1;
+      if (goes.get(q.from) && lane !== want && q.z > g.distance) { const next = lane + Math.sign(want - lane); if (laneSafe(list, next, .6)) { press(want < lane ? 'left' : 'right'); return; } }
     }
     if (!first) return;
     const t = first.t;
@@ -204,20 +225,30 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
     for (const h of g.holes) gaps.set(`h${h.from}`, {from: h.from, to: h.to});
     for (const p of g.pits) gaps.set(`p${p.from}`, {from: p.from, to: p.to});
     for (const f of g.fords) gaps.set(`f${f.from}`, {from: f.from, to: f.to});
+    if (g.guest && g.guest.state !== 'ahead') guestPlaces.set(g.guest.from, g.guest.z);
     for (const m of g.moments) moments.set(m.from, m.kind);
+  }
+  /** The rabbits of the island, from the run's events. */
+  function follow(events: RunEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === 'guestArrive') guests.push({species: ev.guest.species, at: g.at, pace: g.at - g.paceFrom, side: ev.guest.side, state: ev.guest.state});
+      else if ((ev.type === 'guestHelp' || ev.type === 'guestMissed' || ev.type === 'guestTrap') && guests.length) guests[guests.length - 1].state = ev.guest.state;
+    }
   }
 
   record();
   while (!g.over && g.at < o.maxMs) {
-    advanceBennyRun(g, g.at + C.step); o.trace?.(g, g.events); g.events = [];
-    record(); decide(); o.trace?.(g, g.events); g.events = [];
+    advanceBennyRun(g, g.at + C.step); o.trace?.(g, g.events); follow(g.events); g.events = [];
+    record(); decide(); o.trace?.(g, g.events); follow(g.events); g.events = [];
   }
 
   const end = g.distance;
   const met = [...things.values()].filter(r => r.z <= end + 1);
   const rows = new Set(met.filter(r => !r.foe).map(r => r.row));
   const holesMet = [...gaps.entries()].filter(([, v]) => v.from <= end);
-  const occupied: [number, number][] = [...met.map(r => [r.z, r.z] as [number, number]), ...holesMet.map(([, v]) => [v.from, Math.min(v.to, end)] as [number, number])].sort((a, b) => a[0] - b[0]);
+  // (A rabbit of the island is something met too, apart from the decor and the creatures: its place on the road counts as taken.)
+  const guestsMet = [...guestPlaces.values()].filter(z => z <= end).map(z => [z, z] as [number, number]);
+  const occupied: [number, number][] = [...met.map(r => [r.z, r.z] as [number, number]), ...holesMet.map(([, v]) => [v.from, Math.min(v.to, end)] as [number, number]), ...guestsMet].sort((a, b) => a[0] - b[0]);
   let emptyMetres = 0, cursor = g.calmTo;
   for (const [from, to] of occupied) { if (from - cursor >= 25) emptyMetres += from - cursor; cursor = Math.max(cursor, to); }
   if (end - cursor >= 25) emptyMetres += end - cursor;
@@ -225,6 +256,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
     metres: Math.floor(end), ms: Math.round(g.at - g.startedAt), hits: {...g.hits}, endCause: g.endCause, fell: g.over && g.fallFrom !== null,
     foes: met.filter(r => r.foe).length, decorThings: rows.size + holesMet.length, emptyMetres: Math.round(emptyMetres), roadMetres: Math.max(0, Math.round(end - g.calmTo)),
     moments: [...moments.entries()].filter(([from]) => from <= end).reduce<Record<string, number>>((n, [, kind]) => ({...n, [kind]: (n[kind] ?? 0) + 1}), {}),
+    guests, pace: Math.round(g.at - g.paceFrom),
   };
 }
 
@@ -232,9 +264,11 @@ export interface BalanceReport {
   runs: number;
   /** Runs lost to the decor (of which by a fall), to a creature, and still going at `maxMs`. */
   lostDecor: number; lostFalls: number; lostCreature: number; alive: number;
+  /** Runs lost to a trap of the rabbits of the island (Phoenix, Feu), apart from the decor and the creatures. */
+  lostLapin: number;
   /** The share of the lost runs lost to the decor (0 to 1). */
   decorShare: number;
-  hitsDecor: number; hitsCreature: number;
+  hitsDecor: number; hitsCreature: number; hitsLapin: number;
   foesPerKm: number; decorPerKm: number;
   /** The share of the road (past the calm start) in stretches of 25 m or more with nothing to meet. */
   emptyShare: number;
@@ -248,9 +282,9 @@ export function balanceReport(seeds: readonly number[], opts: Partial<BotOptions
   const km = results.reduce((n, r) => n + r.metres, 0) / 1000, road = results.reduce((n, r) => n + r.roadMetres, 0);
   const lostDecor = results.filter(r => r.endCause === 'decor').length, lostCreature = results.filter(r => r.endCause === 'creature').length;
   return {
-    runs: results.length, lostDecor, lostFalls: results.filter(r => r.fell).length, lostCreature, alive: results.filter(r => r.endCause === null).length,
+    runs: results.length, lostDecor, lostFalls: results.filter(r => r.fell).length, lostCreature, lostLapin: results.filter(r => r.endCause === 'lapin').length, alive: results.filter(r => r.endCause === null).length,
     decorShare: lostDecor + lostCreature ? round(lostDecor / (lostDecor + lostCreature)) : 0,
-    hitsDecor: results.reduce((n, r) => n + r.hits.decor, 0), hitsCreature: results.reduce((n, r) => n + r.hits.creature, 0),
+    hitsDecor: results.reduce((n, r) => n + r.hits.decor, 0), hitsCreature: results.reduce((n, r) => n + r.hits.creature, 0), hitsLapin: results.reduce((n, r) => n + r.hits.lapin, 0),
     foesPerKm: km ? round(results.reduce((n, r) => n + r.foes, 0) / km, 1) : 0, decorPerKm: km ? round(results.reduce((n, r) => n + r.decorThings, 0) / km, 1) : 0,
     emptyShare: road ? round(results.reduce((n, r) => n + r.emptyMetres, 0) / road) : 0,
     medianSeconds: round(median(results.map(r => r.ms / 1000)), 1), medianMetres: Math.round(median(results.map(r => r.metres))),

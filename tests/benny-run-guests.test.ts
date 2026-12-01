@@ -1,0 +1,266 @@
+import {describe, expect, it} from 'vitest';
+import {RUN_GUESTS} from '../src/config/bennyRunGuests';
+import ART from '../src/config/bennyRunArt.json';
+import {advanceBennyRun, BENNY_RUN as C, lanesAt, layRunGuest, powerActive, runInput, startBennyRun, takeRunEvents,
+  type BennyRun, type RunEntity, type RunEvent, type RunGuest, type RunKind} from '../src/simulation/bennyRun';
+import {playBot} from './benny-run-bot';
+
+/**
+ * The rabbits of the island on the road of Benny Rampage (owner, 1 Dec. 2026): « Les lapins phoenix et Feu doivent aider dragon.
+ * Les lapins Vol et Dadi doivent aider Benny. » ; « Plusieurs fois par course mais c'est assez rare [...] Environ une apparition en
+ * moyenne toutes les 2 minutes mais pas de chrono ».
+ */
+
+/** A run with nothing laid out by chance (as in tests/benny-run-decor.test.ts), runnable walls on both sides all along. */
+function quiet(seed = 7): BennyRun {
+  const g = startBennyRun(0, seed); g.entities = []; g.fords = []; g.pits = []; g.holes = []; g.bridges = []; g.moments = []; g.ledges = []; g.platforms = []; g.nextSpawnZ = Infinity; g.nextSettingAt = Infinity; g.nextChallengeAt = Infinity; g.calmTo = 0;
+  g.nextGuestAt = Infinity;
+  for (const w of g.walls) w.runnable = true; g.wallsTo = {left: 1e9, right: 1e9}; g.walls.push({side: 'left', from: 0, to: 1e9, runnable: true}, {side: 'right', from: 0, to: 1e9, runnable: true});
+  return g;
+}
+const place = (g: BennyRun, kind: RunKind, lane: number, z: number, extra: Partial<RunEntity> = {}) => {
+  const e: RunEntity = {id: g.nextId++, kind, lane, z, ...extra}; g.entities.push(e); return e;
+};
+const run = (g: BennyRun, ms: number) => advanceBennyRun(g, g.at + ms);
+const until = (g: BennyRun, done: () => boolean) => { for (let i = 0; i < 20_000 && !done() && !g.over; i++) run(g, C.step); };
+/** A guest laid 20 m ahead of Benny (past the Dragon's opening). */
+function withGuest(species: string, seed = 7): {g: BennyRun; q: RunGuest} {
+  const g = quiet(seed); run(g, C.introMs);
+  layRunGuest(g, species as RunGuest['species'], g.distance + 20);
+  return {g, q: g.guest!};
+}
+
+interface Seen {species: string; at: number; pace: number; side: string; from: number; to: number}
+/**
+ * A whole run the road's way, Benny out of harm's reach (flying all along, put back each step: nothing on the road reaches her) and
+ * making no gesture: the rabbits come as the road lays them. Calls `check` at each new stretch of a rabbit, when it is laid.
+ */
+function untouchable(seed: number, ms: number, check?: (g: BennyRun) => void, tutorial = false): {g: BennyRun; seen: Seen[]; events: RunEvent[]} {
+  const g = startBennyRun(0, seed, 3, tutorial), seen: Seen[] = [], events: RunEvent[] = [];
+  let last: RunGuest | null = null;
+  while (!g.over && g.at < ms) {
+    if (!powerActive(g, 'flight')) g.active = {power: 'flight', until: Infinity};
+    advanceBennyRun(g, g.at + C.step);
+    if (g.guest && g.guest !== last) { last = g.guest; check?.(g); }
+    for (const ev of takeRunEvents(g)) {
+      if (ev.type.startsWith('guest')) events.push(ev);
+      if (ev.type === 'guestArrive') seen.push({species: ev.guest.species, at: g.at, pace: g.at - g.paceFrom, side: ev.guest.side, from: ev.guest.from, to: ev.guest.to});
+    }
+  }
+  return {g, seen, events};
+}
+const SEEDS = Array.from({length: 40}, (_, i) => 3000 + i * 7919);
+
+describe('Benny Rampage: the table of the rabbits of the island', () => {
+  it('has the four rabbits, their camps, effects, lines and painted atlases', () => {
+    expect(RUN_GUESTS.map(r => [r.species, r.camp, r.effect, r.line])).toEqual([
+      ['volant', 'benny', 'carry', 'Je suis là Benny !'],
+      ['dadi', 'benny', 'bassWave', "C'est Dadi on t'a dit"],
+      ['phoenix', 'dragon', 'featherDrop', 'Benny, rends le trésor !'],
+      ['feu', 'dragon', 'flameLine', 'FLOUF FLOUF FLOUF'],
+    ]);
+    for (const r of RUN_GUESTS) { expect(r.atlas).toBe(`invite-${r.species}`); expect(ART).toHaveProperty(r.atlas); expect(r.weight).toBe(1); }
+  });
+});
+
+describe('Benny Rampage: when the rabbits of the island come', () => {
+  it('replays the same comings from the same seed', () => {
+    const a = untouchable(4242, 360_000).seen, b = untouchable(4242, 360_000).seen;
+    expect(a.length).toBeGreaterThan(0); expect(b).toEqual(a);
+  }, 120_000);
+  it('never during the calm start, the tutorial, a big moment (those of decor too) or a wide hall; a stretch of coins only', () => {
+    let checked = 0;
+    for (const seed of SEEDS.slice(0, 12)) {
+      const {seen} = untouchable(seed, 360_000, g => {
+        const q = g.guest!; checked++;
+        expect(q.state).toBe('ahead'); expect(g.tutorial).toBeNull();
+        expect(q.from).toBeGreaterThanOrEqual(g.calmTo + C.firstAt); expect(q.to - q.from).toBeGreaterThanOrEqual(C.guestLen - 1e-6);
+        expect(g.at - g.paceFrom).toBeGreaterThanOrEqual(C.guestFirstMs);
+        for (let z = q.from; z <= q.to; z += 5) expect(lanesAt(g, z)).toBe(3); expect(g.zones.some(w => w.to > q.from && w.from < q.to)).toBe(false);
+        expect(g.moments.some(m => m.to > q.from && m.from < q.to)).toBe(false);
+        for (const list of [g.holes, g.pits, g.fords, g.ledges, g.platforms]) expect(list.some(h => h.to > q.from && h.from < q.to)).toBe(false);
+        const inside = g.entities.filter(e => e.z >= q.from && e.z <= q.to && !e.sky);
+        expect(inside.length).toBeGreaterThan(0);
+        expect(inside.filter(e => !['coin', 'wallCoin', 'heart', 'power'].includes(e.kind))).toEqual([]);
+      });
+      // Shown only well into the run (the calm start and the first minute of the ramp behind).
+      for (const s of seen) expect(s.pace).toBeGreaterThanOrEqual(60_000);
+    }
+    expect(checked).toBeGreaterThan(20);
+  }, 300_000);
+  it('waits for the end of the tutorial', () => {
+    // Flying all along, Benny never passes the tutorial's steps: it goes on, and no rabbit ever comes.
+    const {g, seen} = untouchable(77, 180_000, undefined, true);
+    expect(g.tutorial).not.toBeNull(); expect(seen).toEqual([]); expect(g.guest).toBeNull();
+  }, 120_000);
+  it('comes about every two minutes, never regular, never the same rabbit twice running', () => {
+    const gaps: number[] = []; let none = 0, total = 0;
+    const firsts: number[] = [];
+    for (const seed of SEEDS) {
+      const {seen} = untouchable(seed, 360_000);
+      total += seen.length; if (!seen.length) none++; else firsts.push(seen[0].pace);
+      for (let i = 1; i < seen.length; i++) { gaps.push(seen[i].at - seen[i - 1].at); expect(seen[i].species).not.toBe(seen[i - 1].species); }
+    }
+    const mean = gaps.reduce((n, x) => n + x, 0) / gaps.length / 1000;
+    const spread = Math.sqrt(gaps.reduce((n, x) => n + (x / 1000 - mean) ** 2, 0) / gaps.length);
+    console.log(`Lapins de l'île, ${SEEDS.length} courses de 6 min sans coup : ${total} apparitions, intervalle moyen ${mean.toFixed(1)} s (écart type ${spread.toFixed(1)} s, de ${Math.min(...gaps) / 1000} à ${Math.max(...gaps) / 1000} s), premier à ${Math.min(...firsts) / 1000} s de rythme au plus tôt, ${none} course(s) sans lapin`);
+    expect(mean).toBeGreaterThanOrEqual(100); expect(mean).toBeLessThanOrEqual(140);
+    // Not a clock: the gaps spread widely.
+    expect(spread).toBeGreaterThan(20);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(C.guestGapMs);
+  }, 600_000);
+  it('with the automatic player: none in a run of less than 60 s of pace, never the same twice running', () => {
+    let short = 0, guests = 0, helped = 0, missed = 0, withGuest = 0;
+    const kinds: Record<string, number> = {};
+    for (const seed of SEEDS) {
+      const r = playBot(seed, {maxMs: 360_000});
+      guests += r.guests.length; if (r.guests.length) withGuest++;
+      for (const q of r.guests) { kinds[q.species] = (kinds[q.species] ?? 0) + 1; if (q.state === 'helped') helped++; if (q.state === 'missed') missed++; }
+      for (let i = 1; i < r.guests.length; i++) expect(r.guests[i].species).not.toBe(r.guests[i - 1].species);
+      // A rabbit shows at least 60 s into the pace (which starts after the calm start): a run of less than 60 s of pace sees none.
+      if (r.pace < 60_000) { short++; expect(r.guests).toEqual([]); }
+      for (const q of r.guests) expect(q.pace).toBeGreaterThanOrEqual(60_000);
+    }
+    console.log(`Joueur automatique, ${SEEDS.length} courses (6 min au plus) : ${guests} lapins dans ${withGuest} courses, ${short} courses de moins de 60 s de rythme, aides prises ${helped}, manquées ${missed}, par lapin ${JSON.stringify(kinds)}`);
+    expect(short).toBeGreaterThan(0);
+  }, 600_000);
+});
+
+describe('Benny Rampage: Volant carries Benny', () => {
+  it('passed beside it: carried 4 s over everything, nothing touches her, then she lands', () => {
+    const {g, q} = withGuest('volant');
+    const edge = q.side === 'left' ? 0 : 2;
+    runInput(g, g.at, q.side); expect(g.lane).toBe(edge);
+    until(g, () => g.distance >= q.from); expect(q.state).toBe('waiting');
+    expect(takeRunEvents(g).find(e => e.type === 'guestArrive')).toMatchObject({line: 'Je suis là Benny !', guest: {species: 'volant'}});
+    // Pillars across the road just past it.
+    for (const l of [0, 1, 2]) place(g, 'pillar', l, q.z + 25);
+    until(g, () => q.state !== 'waiting');
+    expect(q.state).toBe('helped'); expect(powerActive(g, 'flight')).toBe(true);
+    expect(g.carry).toMatchObject({species: 'volant'}); expect(g.carry!.until - g.at).toBeGreaterThan(C.guestCarryMs - 50);
+    expect(takeRunEvents(g).some(e => e.type === 'guestHelp')).toBe(true);
+    run(g, C.guestCarryMs - 200); expect(g.carry).not.toBeNull(); expect(g.lastBumpAt).toBeNull();
+    run(g, 2000); expect(g.carry).toBeNull(); expect(powerActive(g, 'flight')).toBe(false);
+    expect(g.lastBumpAt).toBeNull(); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
+  });
+  it('also from the wall of its side, jumping or not', () => {
+    const {g, q} = withGuest('volant');
+    runInput(g, g.at, q.side); runInput(g, g.at, q.side); expect(g.wall?.side).toBe(q.side);
+    g.wall!.until = Infinity;
+    until(g, () => q.state === 'helped' || q.state === 'missed'); expect(q.state).toBe('helped'); expect(g.wall).toBeNull();
+    const h = withGuest('volant', 9), edge = h.q.side === 'left' ? 0 : 2;
+    runInput(h.g, h.g.at, h.q.side); expect(h.g.lane).toBe(edge);
+    until(h.g, () => h.q.z - h.g.distance < 3); runInput(h.g, h.g.at, 'up');
+    until(h.g, () => h.q.state !== 'waiting'); expect(h.q.state).toBe('helped');
+  });
+  it('passed far from it: missed, it stays behind, no help', () => {
+    const {g, q} = withGuest('volant');
+    runInput(g, g.at, q.side === 'left' ? 'right' : 'left');
+    until(g, () => q.state !== 'waiting' && q.state !== 'ahead');
+    expect(q.state).toBe('missed'); expect(g.carry).toBeNull(); expect(powerActive(g, 'flight')).toBe(false);
+    expect(takeRunEvents(g).some(e => e.type === 'guestMissed')).toBe(true);
+  });
+  it('an Envol under way is made longer', () => {
+    const {g, q} = withGuest('volant');
+    runInput(g, g.at, q.side);
+    until(g, () => q.z - g.distance < 4); g.active = {power: 'flight', until: g.at + 500};
+    until(g, () => q.state !== 'waiting'); expect(q.state).toBe('helped');
+    expect(g.active!.until - g.at).toBeGreaterThan(C.guestCarryMs - 50);
+  });
+});
+
+describe('Benny Rampage: Dadi\'s wave of bass', () => {
+  it('passed beside it: the creatures and pots ahead struck in every lane, then the coins come to her for 6 s', () => {
+    const {g, q} = withGuest('dadi');
+    runInput(g, g.at, q.side);
+    until(g, () => g.distance >= q.from);
+    expect(takeRunEvents(g).find(e => e.type === 'guestArrive')).toMatchObject({line: "C'est Dadi on t'a dit"});
+    const near = [place(g, 'dragonnet', 1, q.z + 10), place(g, 'pot', 2, q.z + 20), place(g, 'chest', 0, q.z + 40), place(g, 'ember', 0, q.z + 30)];
+    const far = place(g, 'dragonnet', 1, q.z + C.guestWaveReach + 15);
+    until(g, () => q.state !== 'waiting');
+    expect(q.state).toBe('helped');
+    const strikes = takeRunEvents(g).filter(e => e.type === 'strike');
+    for (const e of near) expect(strikes.some(s => s.type === 'strike' && s.entity === e && s.by === 'bass')).toBe(true);
+    expect(g.entities).toContain(far); expect(g.guestMagnetUntil - g.at).toBeGreaterThan(C.guestMagnetMs - 50);
+    // A coin in another lane comes to her meanwhile.
+    const coins = g.coins, lane = g.lane === 1 ? 0 : 1; place(g, 'coin', lane, g.distance + 20);
+    run(g, 2500); expect(g.coins).toBeGreaterThan(coins);
+  });
+  it('passed far from it: nothing struck', () => {
+    const {g, q} = withGuest('dadi');
+    runInput(g, g.at, q.side === 'left' ? 'right' : 'left');
+    until(g, () => g.distance >= q.from);
+    const foe = place(g, 'dragonnet', 1, q.z + 10);
+    until(g, () => q.state !== 'waiting'); expect(q.state).toBe('missed'); expect(g.guestMagnetUntil).toBe(0);
+    expect(takeRunEvents(g).some(e => e.type === 'strike' && e.entity === foe)).toBe(false);
+  });
+});
+
+describe('Benny Rampage: Phoenix\'s fire feathers', () => {
+  it('never in the three lanes, at least 30 m ahead, falling after a warning', () => {
+    const counts = new Set<number>();
+    for (let seed = 1; seed <= 30; seed++) {
+      const {g, q} = withGuest('phoenix', seed);
+      until(g, () => q.state !== 'ahead');
+      expect(q.state).toBe('warning');
+      const arrive = takeRunEvents(g).find(e => e.type === 'guestArrive');
+      expect(arrive).toMatchObject({line: 'Benny, rends le trésor !'});
+      expect(q.z - g.distance).toBeGreaterThanOrEqual(C.guestMinAhead - 1); expect(q.z).toBeLessThanOrEqual(q.to);
+      expect(q.lanes!.length).toBeGreaterThanOrEqual(1); expect(q.lanes!.length).toBeLessThan(3); counts.add(q.lanes!.length);
+      expect(q.dropAt!).toBeGreaterThan(g.at);
+      const feathers = g.entities.filter(e => e.kind === 'feather');
+      expect(feathers.map(e => e.lane).sort()).toEqual([...q.lanes!].sort()); for (const f of feathers) expect(f).toMatchObject({guest: 'phoenix', z: q.z, dropAt: q.dropAt});
+      until(g, () => q.state !== 'warning'); expect(q.state).toBe('trap'); expect(q.z - g.distance).toBeGreaterThan(5);
+      expect(takeRunEvents(g).find(e => e.type === 'guestTrap')).toMatchObject({guest: {species: 'phoenix'}});
+    }
+    expect([...counts].sort()).toEqual([1, 2]);
+  });
+  it('jumped or gone round: nothing; met on the ground: a bump of a rabbit; a second within 10 s: caught by the Dragon', () => {
+    // Jumped.
+    let {g, q} = withGuest('phoenix');
+    until(g, () => q.state === 'trap'); until(g, () => q.z - g.distance < 3); runInput(g, g.at, 'up'); run(g, 1000);
+    expect(g.lastBumpAt).toBeNull(); expect(q.state).toBe('passed');
+    // Gone round: into a lane without a feather.
+    ({g, q} = withGuest('phoenix'));
+    until(g, () => q.state === 'trap');
+    const free = [0, 1, 2].find(l => !q.lanes!.includes(l))!;
+    while (g.lane !== free) runInput(g, g.at, free < g.lane ? 'left' : 'right');
+    run(g, 3000); expect(g.lastBumpAt).toBeNull();
+    // Met: a bump of a rabbit, then another within 10 s ends the run.
+    ({g, q} = withGuest('phoenix'));
+    until(g, () => q.state === 'passed');
+    expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 1});
+    expect(takeRunEvents(g).find(e => e.type === 'bump')).toMatchObject({cause: 'lapin', entity: {kind: 'feather'}});
+    expect(g.over).toBe(false);
+    layRunGuest(g, 'phoenix', g.distance + 5); const second = g.guest!;
+    until(g, () => g.over || second.state === 'passed');
+    expect(g.over).toBe(true); expect(g.endCause).toBe('lapin');
+    expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({cause: 'lapin'});
+  });
+  it('passed on a wall, flying or charging: nothing', () => {
+    for (const how of ['wall', 'flight', 'dash'] as const) {
+      const {g, q} = withGuest('phoenix');
+      until(g, () => q.state === 'trap');
+      if (how === 'wall') { while (g.lane > 0) runInput(g, g.at, 'left'); g.entities.filter(e => e.kind === 'feather').forEach(e => { e.lane = 0; }); runInput(g, g.at, 'left'); g.wall!.until = Infinity; }
+      else g.active = {power: how, until: Infinity};
+      until(g, () => q.state === 'passed'); expect(g.lastBumpAt).toBeNull();
+    }
+  });
+});
+
+describe('Benny Rampage: Feu\'s line of flames', () => {
+  it('across the whole road, announced 2.5 s ahead; jumped: nothing; on the ground: a bump of a rabbit', () => {
+    let {g, q} = withGuest('feu');
+    until(g, () => q.state !== 'ahead');
+    expect(takeRunEvents(g).find(e => e.type === 'guestArrive')).toMatchObject({line: 'FLOUF FLOUF FLOUF'});
+    expect(q.lanes).toEqual([0, 1, 2]);
+    expect(g.entities.filter(e => e.kind === 'flame').map(e => e.lane).sort()).toEqual([0, 1, 2]);
+    expect((q.z - g.distance) / g.speed).toBeGreaterThan(C.guestFlameLead - .2);
+    until(g, () => q.state === 'trap'); until(g, () => q.z - g.distance < 3); runInput(g, g.at, 'up'); run(g, 1000);
+    expect(g.lastBumpAt).toBeNull(); expect(g.dodges).toBe(1);
+    ({g, q} = withGuest('feu'));
+    until(g, () => q.state === 'passed');
+    expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 1});
+    expect(takeRunEvents(g).find(e => e.type === 'bump')).toMatchObject({cause: 'lapin', entity: {kind: 'flame', guest: 'feu'}});
+  });
+});

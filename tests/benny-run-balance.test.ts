@@ -21,30 +21,30 @@ describe('Benny Rampage: what deals the bumps', () => {
     expect(hitCause({id: 1, kind: 'barrier', lane: 0, z: 0, rock: 'down'})).toBe('decor');
   });
   it('counts a barrier run into as a decor bump, a creature passed as a creature bump, and names what caught her', () => {
-    const g = quiet(); expect(g).toMatchObject({hits: {decor: 0, creature: 0}, endCause: null});
+    const g = quiet(); expect(g).toMatchObject({hits: {decor: 0, creature: 0, lapin: 0}, endCause: null});
     place(g, 'barrier', 1, 3); run(g, 1000);
     expect(takeRunEvents(g).find(e => e.type === 'bump')).toMatchObject({cause: 'decor'});
-    expect(g.hits).toEqual({decor: 1, creature: 0});
+    expect(g.hits).toEqual({decor: 1, creature: 0, lapin: 0});
     // A creature in the next lane, passed without striking it: it strikes back, and the Dragon (still near) catches her.
     place(g, 'dragonnet', 0, 5); run(g, 1000);
-    expect(g.hits).toEqual({decor: 1, creature: 1});
+    expect(g.hits).toEqual({decor: 1, creature: 1, lapin: 0});
     expect(g.over).toBe(true); expect(g.endCause).toBe('creature');
     expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({cause: 'creature'});
   });
   it('does not count a bump the bubble takes', () => {
     const g = quiet(); g.active = {power: 'bubble', until: Infinity};
     place(g, 'pillar', 1, 3); run(g, 1000);
-    expect(g.hits).toEqual({decor: 0, creature: 0}); expect(g.lastBumpAt).toBeNull();
+    expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0}); expect(g.lastBumpAt).toBeNull();
   });
   it('does not count the bumps of the tutorial', () => {
     const g = startBennyRun(0, 7, 3, true); g.calmTo = 0; g.tutorial!.waiting = false;
     place(g, 'pillar', 1, 3); run(g, 1000);
-    expect(g.hits).toEqual({decor: 0, creature: 0}); expect(g.over).toBe(false);
+    expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0}); expect(g.over).toBe(false);
   });
   it('ends a fall into a gap as a decor end, without a bump', () => {
     const g = quiet(); g.holes.push({from: g.distance + 3, to: g.distance + 40});
     run(g, 3000);
-    expect(g.over).toBe(true); expect(g.endCause).toBe('decor'); expect(g.hits).toEqual({decor: 0, creature: 0});
+    expect(g.over).toBe(true); expect(g.endCause).toBe('decor'); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
     expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({cause: 'decor', entity: {kind: 'hole'}});
   });
   it('lets the bot replay a seed the same way', () => {
@@ -71,7 +71,8 @@ describe('Benny Rampage: balance measure', () => {
     const moments: Record<string, number> = {}; for (const r of results) for (const [kind, n] of Object.entries(r.moments)) moments[kind] = (moments[kind] ?? 0) + n;
     console.log('Grands moments atteints', JSON.stringify(moments));
     expect(report.runs).toBe(count);
-    expect(report.lostDecor + report.lostCreature + report.alive).toBe(count);
+    // (Since 1 Dec. 2026 a run may also be lost to a trap of the rabbits of the island, counted apart.)
+    expect(report.lostDecor + report.lostCreature + report.lostLapin + report.alive).toBe(count);
     expect(report.lostFalls).toBeLessThanOrEqual(report.lostDecor);
     expect(report.hitsDecor).toBe(results.reduce((n, r) => n + r.hits.decor, 0));
     for (const r of results) {
