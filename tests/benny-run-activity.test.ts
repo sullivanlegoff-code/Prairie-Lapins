@@ -125,7 +125,7 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100, 16);
     expect(canvas.width).toBe(780);
     // Every frame 45 ms apart for long enough: the walls go wider, then the picture softer.
-    for (let i = 0; i < 8; i++) { const g = activity.game!; g.entities = []; g.nextSpawnZ = Infinity; g.holes = []; g.pits = []; step(45 * 60, 45); }
+    for (let i = 0; i < 8; i++) { const g = activity.game!; g.entities = []; g.nextSpawnZ = Infinity; g.holes = []; g.pits = []; g.fords = []; step(45 * 60, 45); }
     expect(canvas.width).toBeLessThan(780);
     document.querySelector<HTMLElement>('[data-benny-run-pause]')!.click(); document.querySelector<HTMLElement>('[data-benny-run-quit]')!.click();
     document.querySelector<HTMLElement>('[data-benny-run-again]')!.click();

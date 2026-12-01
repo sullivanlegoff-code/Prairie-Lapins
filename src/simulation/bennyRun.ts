@@ -112,8 +112,9 @@ export const BENNY_RUN = {
   stairRise: .4, stairTread: 1.4, stairTop: 1.2, stepMax: .5,
   /** Things are laid out to `spawnAhead` m ahead (past the 90 m drawn, by a wall segment and the 25 m a pattern may make runnable before
    *  it: a wall never changes once in sight), the first `firstAt` m past the calm start (see `calmLen`), then every `gapStart` m down
-   *  to `gapMin` m. */
-  spawnAhead: 155, firstAt: 8, gapStart: 16, gapMin: 10,
+   *  to `gapMin` m (13 and 8.5 since 30 Nov. 2026, were 16 and 10: the meadow's traps fill the empty road while as many creatures
+   *  come per kilometre as before, measured in docs/rampage-decor-mesures.md). */
+  spawnAhead: 155, firstAt: 8, gapStart: 13, gapMin: 8.5,
   /** The calm start (owner, 30 Nov. 2026: « Benny cours une dizaine de mètres sans ennemi pour que le joueur rentre dans la course.
    *  Il y a juste quelques pièces et des murs sur lesquels courir. Ensuite le jeu commence. »): the first `calmLen` m have no pattern
    *  at all, only a few lines of coins and both walls to run on; the speed stays at `speedStart` and the ramp, the challenges, the
@@ -179,15 +180,32 @@ export const BENNY_RUN = {
   /** Big moments (16 Nov., after Blade of Brim: « des grands moments réguliers »): a marked sequence of the existing rules every
    *  `momentMs` (30 to 45 s), the first once the run is `momentFirstMs` into its ramp (Benny meets it some 10 s later). */
   momentFirstMs: 22_000, momentMs: [30_000, 45_000],
+  /** The share of the big moments (past the first) drawn among those made only of decor (owner, 30 Nov. 2026: « il faut vraiment
+   *  creuser à fond cette piste »): two in three, the others among the older ones. */
+  momentDecorShare: 2 / 3,
+  /** A ford (owner, 30 Nov. 2026): a river across the whole road, flat stones in one or two lanes. Its water is this long (m): always
+   *  jumped from the bank or a stone, even at the start speed (11 m/s × 0.65 s = 7.2 m of jump), the stones the usual way across. In
+   *  the river's last ford, a stretch of water between two stones (`fordJump` m) is jumped in the stones' lane too. */
+  fordLen: [4, 5.5], fordJump: [2, 2.5],
+  /** Holes in a plank bridge where planks are missing (m): a short jump. */
+  plankHole: [2.5, 3.5],
+  /** How often a breather of coins (`coins`, `breather`) in the meadow also carries a trap of decor (owner, 30 Nov. 2026: « Pour
+   *  l'instant il y a trop de moments sans rien »): always, measured (docs/rampage-decor-mesures.md). */
+  trapChance: 1,
   /** Two things on the ground in one lane (pots, chests, creatures) stand at least `laneGap` m apart, so that they never pile up on the
    *  screen (16 Nov., the audit's stacked chests). */
   laneGap: 8,
 } as const;
 
 export type RunSetting = 'grotte' | 'pont' | 'montagne';
-/** The big moments: a narrow bridge over the void, a corridor of dragonnets to chain, a rain of coins on a blue wall, a long descent. */
-export type RunMoment = 'bridge' | 'corridor' | 'coinRain' | 'descent';
-export const RUN_MOMENTS: readonly RunMoment[] = ['coinRain', 'corridor', 'bridge', 'descent'];
+/** The big moments: a narrow bridge over the void, a corridor of dragonnets to chain, a rain of coins on a blue wall, a long descent;
+ *  and since 30 Nov. 2026 five made only of decor, no creature in them (owner: « Mettre autant de créatures mais mettre de vrais
+ *  moments avec uniquement du décor »): the hill of hay bales (the road drawn going down, like the descent), the river of three fords,
+ *  the ruins, the plank bridge that gives way, and the great steeplechase. */
+export type RunMoment = 'bridge' | 'corridor' | 'coinRain' | 'descent' | DecorMoment;
+export type DecorMoment = 'hayHill' | 'river' | 'ruins' | 'plankBridge' | 'steeple';
+export const DECOR_MOMENTS: readonly DecorMoment[] = ['hayHill', 'river', 'ruins', 'plankBridge', 'steeple'];
+export const RUN_MOMENTS: readonly RunMoment[] = ['coinRain', 'corridor', 'bridge', 'descent', ...DECOR_MOMENTS];
 export const RUN_SETTINGS: readonly RunSetting[] = ['grotte', 'pont', 'montagne'];
 /** A setting's short name, for the records (also read by the Antre du dragon's menu, without loading the run itself). */
 export const BENNY_RUN_SETTING_SHORT: Record<RunSetting, string> = {grotte: 'Grotte', pont: 'Pont', montagne: 'Montagne'};
@@ -203,11 +221,20 @@ export type StrikeKind = 'lane' | 'far' | 'spin' | 'slide' | 'jump' | 'pound' | 
 
 /** A thing on the road. `lane` is 0 to `lanes - 1`; a wall coin's lane is -1 (left wall) or `lanes` (right wall). */
 /** A thing on the road; `up` is how high a coin floats (a coin arc over a barrier), for the drawing only. */
-export interface RunEntity {id: number; kind: RunKind; lane: number; z: number; power?: RunPower; sky?: boolean; hp?: number; knock?: number; up?: number; beside?: boolean; rock?: 'up' | 'down'; geyser?: 'idle' | 'up'; rolling?: boolean; snow?: boolean; cart?: boolean; gold?: boolean}
+export interface RunEntity {id: number; kind: RunKind; lane: number; z: number; power?: RunPower; sky?: boolean; hp?: number; knock?: number; up?: number; beside?: boolean; rock?: 'up' | 'down'; geyser?: 'idle' | 'up'; rolling?: boolean; snow?: boolean; cart?: boolean; gold?: boolean;
+  /** A hay bale rolling down the meadow towards Benny (owner, 30 Nov. 2026: « c'est super. Il faut bien les animer »): a rolling
+   *  ball by the rules (jumped or gone round); a Ruée or the bubble bursts it into straw (a `burst` event). */
+  bale?: boolean;
+  /** Part of the ruins (a pillar, a falling stone, a low arch), for the drawing. */
+  ruin?: boolean}
 /** The sides of the road (owner, 19 Nov.: « des barrières le long de la piste, à gauche et à droite, et de temps en temps un mur où
  * il peut courir », the tall walls gone): a fence, not run on, or now and then a wall to run on. A `void` segment is neither: the
- * open side over the void. */
-export interface WallSegment {side: Side; from: number; to: number; runnable: boolean; void?: boolean}
+ * open side over the void. `ruin`: a ruined wall of the ruins (drawn so; runnable when it is the way past a row of pillars). */
+export interface WallSegment {side: Side; from: number; to: number; runnable: boolean; void?: boolean; ruin?: boolean}
+/** A ford (owner, 30 Nov. 2026): the road stops at a river across its whole width, from `from` to `to` (m), with flat stones in the
+ *  `stones` lanes only (one or two, never none nor all); elsewhere the water, a fall like one into a gap. `jump`: a stretch of water
+ *  between two stones, in the stones' lanes too (the river's last ford), to jump. */
+export interface Ford {from: number; to: number; stones: number[]; jump?: {from: number; to: number}}
 export type WallLook = 'wall' | 'fence';
 export const wallLook = (w: WallSegment): WallLook => w.runnable ? 'wall' : 'fence';
 /** Whether a new segment is a wall to run on: `wallRunnable` of the draws, never twice in a row on one side nor on both sides at
@@ -269,7 +296,11 @@ export type RunEvent =
   | {type: 'close'; entity: RunEntity; points: number}
   /** A challenge given (`points` absent) or done. */
   | {type: 'challenge'; kind: ChallengeKind; goal: number; points?: number}
-  | {type: 'tutorial'; step: TutorialStep | null; again?: boolean};
+  | {type: 'tutorial'; step: TutorialStep | null; again?: boolean}
+  /** A hay bale burst into straw by a Ruée or the bubble (30 Nov. 2026). */
+  | {type: 'burst'; entity: RunEntity}
+  /** Into the water of a ford (then the fall, as into a gap). */
+  | {type: 'splash'; lane: number; z: number};
 
 export interface Platform {lane: number; from: number; to: number}
 /** A stretch of stairs along one lane: up to `top` m, a flat top, and back down. */
@@ -313,6 +344,8 @@ export interface BennyRun {
   walls: WallSegment[]; wallsTo: Record<Side, number>;
   /** Gaps in the road ahead, from `from` to `to` (m). */
   holes: {from: number; to: number}[];
+  /** Fords ahead (and just behind), and the plank bridges over a ravine (kept a while behind Benny: the drawing has them fall). */
+  fords: Ford[]; bridges: {from: number; to: number}[];
   /** When Benny fell into the void (null while on the road). */
   fallFrom: number | null;
   /** In the air over the void beside the road (she jumped, then swiped towards it): she falls unless she is back over the road when
@@ -422,7 +455,7 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
   const g: BennyRun = {
     seed: (seed >>> 0) || 1, startedAt: now, at: now, distance: 0, speed: C.speedStart, lanes, lane: Math.floor(lanes / 2), laneChangedAt: -Infinity, laneFrom: Math.floor(lanes / 2), rollHits: 0, kms: 0, baseLanes: lanes, zones: [], platforms: [], raised: null, ledges: [], pits: [], gusts: [], pace: 0, scoreBy: {grotte: 0, pont: 0, montagne: 0}, scored: 0,
     airFrom: 0, airUntil: 0, bounceUntil: -1, landHeight: 0, jumpFrom: 0, pound: false, poundFrom: 0, slideUntil: 0, wall: null,
-    entities: [], nextId: 1, nextSpawnZ: C.calmLen + C.firstAt, walls: [], wallsTo: {left: 0, right: 0}, holes: [], fallFrom: null, overVoid: null, nextEdgeZ: C.edgeFrom, edge: null,
+    entities: [], nextId: 1, nextSpawnZ: C.calmLen + C.firstAt, walls: [], wallsTo: {left: 0, right: 0}, holes: [], fords: [], bridges: [], fallFrom: null, overVoid: null, nextEdgeZ: C.edgeFrom, edge: null,
     setting: 'grotte', nextSettingAt: 0, moments: [], nextMomentAt: 0, lastMoment: null, upcoming: null, stumbleUntil: 0, lastBumpAt: null,
     active: null, score: 0, coins: 0, hearts: 0, pots: 0, goldPots: 0, foes: 0, wallRuns: 0, dodges: 0, leaps: 0, combo: 0, comboUntil: 0, bestCombo: 0,
     challenge: null, challengesDone: 0, nextChallengeAt: now + C.challengeFirstMs,
@@ -547,7 +580,7 @@ export const wallLane = (g: BennyRun, side: Side) => side === 'left' ? -1 : g.la
 const across = (g: BennyRun) => g.wall ? wallLane(g, g.wall.side) : g.lane;
 const others = (g: BennyRun, n: number) => { const l = laneList(g); for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(random(g) * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l.slice(0, n); };
 
-export type RunPattern = 'midWall' | 'choice' | 'weave' | 'voidArc' | 'void' | 'stairs' | 'coins' | 'arc' | 'slalom' | 'pots' | 'gauntlet' | 'pair' | 'tunnel' | 'barriers' | 'pillars' | 'wall' | 'flyers' | 'breather' | 'hole' | 'skittles' | 'wide' | 'platform' | 'crumble' | 'rockfall' | 'geysers' | 'gust' | 'burrow' | 'wallTrail' | 'fireballs' | 'carts' | 'spring';
+export type RunPattern = 'midWall' | 'choice' | 'weave' | 'voidArc' | 'void' | 'stairs' | 'coins' | 'arc' | 'slalom' | 'pots' | 'gauntlet' | 'pair' | 'tunnel' | 'barriers' | 'pillars' | 'wall' | 'flyers' | 'breather' | 'hole' | 'skittles' | 'wide' | 'platform' | 'crumble' | 'rockfall' | 'geysers' | 'gust' | 'burrow' | 'wallTrail' | 'fireballs' | 'carts' | 'spring' | 'bales' | 'ford' | 'ruinRow';
 /**
  * The road is laid out in short patterns rather than one thing at a time, so that it has a rhythm: a slalom of pots to chain
  * lane strikes into a combo, a row of creatures one side then the other, a pair of creatures on both sides for the spinning
@@ -555,16 +588,25 @@ export type RunPattern = 'midWall' | 'choice' | 'weave' | 'voidArc' | 'void' | '
  * wall to run past three pillars, flying monsters, and breathers of coins. Each pattern leaves Benny a way through; the
  * patterns come more often and harder as the run speeds up. `weights` gives each pattern's share at the start and at the end.
  */
+// (Weights of 30 Nov. 2026, owner: « Mettre autant de créatures mais mettre de vrais moments avec uniquement du décor. Pour l'instant
+// il y a trop de moments sans rien. »: the coins, breathers, pots, pot slaloms and stairs weigh less; the meadow's traps (bales, fords,
+// ruined pillars) and the crumbling slabs more; among the creatures, rows behind a pot (`skittles`) and flying monsters more, the
+// zigzag rows (`gauntlet`) less, for as many creatures per kilometre as before. Measured with the automatic player, see
+// docs/rampage-decor-mesures.md.)
 const PATTERNS: Record<RunPattern, [number, number]> = {
-  coins: [4, 1.5], midWall: [2.4, 2.4], weave: [0, 1], choice: [.3, 1.4], voidArc: [3, 3], stairs: [.6, 1.2], void: [.3, 1.2], arc: [2, 2], slalom: [3, 3], pots: [3, 1.5], gauntlet: [1.5, 3.5], pair: [.5, 2.5], tunnel: [1, 2], barriers: [1, 2],
-  pillars: [1.5, 2.5], spring: [.5, 1.2], wall: [0, 2], flyers: [0, 2.5], breather: [2, .8], hole: [0, 2.2], skittles: [1.5, 2], wide: [0, 1.2], platform: [.4, 1.4], crumble: [.2, 1.1], rockfall: [1.5, 2.5], geysers: [1.2, 2], gust: [1.2, 1.8], burrow: [.2, .8], wallTrail: [.8, 1.4], fireballs: [.6, 1.6], carts: [.4, 1],
+  coins: [1.2, .6], midWall: [4, 4], weave: [0, 1], choice: [.3, 1.4], voidArc: [3, 3], stairs: [.3, .6], void: [.3, 1.2], arc: [2, 2], slalom: [1.5, 1.5], pots: [1, .5], gauntlet: [.6, 1.2], pair: [1.3, 3.3], tunnel: [1, 2], barriers: [1, 2],
+  pillars: [1.5, 2.5], spring: [.5, 1.2], wall: [0, 2], flyers: [0, 4], breather: [1, .5], hole: [0, 2.2], skittles: [6.5, 8], wide: [0, 1.8], platform: [.4, 1.4], crumble: [3, 4], rockfall: [1.5, 2.5], geysers: [1.2, 2], gust: [1.2, 1.8], burrow: [.2, .8], wallTrail: [.8, 1.4], fireballs: [.6, 1.6], carts: [.4, 1],
+  // The meadow's own traps (30 Nov. 2026): hay bales rolling down, a ford, a row of ruined pillars with a falling stone.
+  bales: [2, 2.5], ford: [9, 10], ruinRow: [6.5, 7.5],
 };
 /** A side with no wall all along the next stretch (where the coins can go out over the void). */
 const openSide = (g: BennyRun, z: number) => (['left', 'right'] as const).find(s => [-2, 4, 10, 16].every(k => g.walls.some(w => w.side === s && w.void && z + k >= w.from && z + k < w.to)));
+/** The meadow's own traps (the meadow is the setting called `grotte` inside). */
+const MEADOW_TRAPS: readonly RunPattern[] = ['bales', 'ford', 'ruinRow'];
 function choosePattern(g: BennyRun, z: number): RunPattern {
   const d = runDifficulty(g), list = (Object.keys(PATTERNS) as RunPattern[]).filter(p => (p !== 'flyers' || d >= C.flyerFrom) && (p !== 'pair' || d >= .2) && (p !== 'midWall' || g.lanes === C.wideLanes) && (p !== 'weave' || (d >= .15 && g.lanes === 3)) && (p !== 'choice' || (d >= .1 && g.lanes === 3)) && (p !== 'hole' || d >= .08) &&
     (p !== 'wall' || (d > .25 && wallSide(g, z))) &&
-    (p !== 'voidArc' || openSide(g, z) !== undefined) && (p !== 'void' || d >= .1) && (p !== 'platform' || d >= .1) && (p !== 'spring' || d >= .1) && (p !== 'crumble' || d >= .12) && (p !== 'burrow' || d >= .2) && (p !== 'carts' || (d >= .15 && settingAt(g, z) === 'grotte' && settingAt(g, z + 40) === 'grotte')) && (p !== 'fireballs' || (d >= .1 && (['pont', 'montagne'] as RunSetting[]).some(s => settingAt(g, z) === s && settingAt(g, z + 40) === s))) && (p !== 'wallTrail' || (d >= .05 && trailSide(g, z) !== undefined)) && (p !== 'gust' || (d >= .06 && settingAt(g, z) === 'montagne' && settingAt(g, z + 30) === 'montagne')) && (p !== 'geysers' || (d >= .06 && settingAt(g, z) === 'pont' && settingAt(g, z + 40) === 'pont')) && (p !== 'rockfall' || (d >= .06 && settingAt(g, z) === 'grotte' && settingAt(g, z + 40) === 'grotte')) && (p !== 'wide' || (d >= C.wideFrom && g.baseLanes < C.wideLanes && !g.zones.some(w => w.to > z - 100))));
+    (p !== 'voidArc' || openSide(g, z) !== undefined) && (p !== 'void' || d >= .1) && (p !== 'platform' || d >= .1) && (p !== 'spring' || d >= .1) && (p !== 'crumble' || d >= .12) && (p !== 'burrow' || d >= .2) && (p !== 'carts' || (d >= .15 && settingAt(g, z) === 'grotte' && settingAt(g, z + 40) === 'grotte')) && (p !== 'fireballs' || (d >= .1 && (['pont', 'montagne'] as RunSetting[]).some(s => settingAt(g, z) === s && settingAt(g, z + 40) === s))) && (p !== 'wallTrail' || (d >= .05 && trailSide(g, z) !== undefined)) && (p !== 'gust' || (d >= .06 && settingAt(g, z) === 'montagne' && settingAt(g, z + 30) === 'montagne')) && (p !== 'geysers' || (d >= .06 && settingAt(g, z) === 'pont' && settingAt(g, z + 40) === 'pont')) && (p !== 'rockfall' || (d >= .06 && settingAt(g, z) === 'grotte' && settingAt(g, z + 40) === 'grotte')) && (!MEADOW_TRAPS.includes(p) || (settingAt(g, z) === 'grotte' && settingAt(g, z + 40) === 'grotte')) && (p !== 'wide' || (d >= C.wideFrom && g.baseLanes < C.wideLanes && !g.zones.some(w => w.to > z - 100))));
   // The « run on walls » challenge: a row of pillars (the way on is up a wall) comes one time in two meanwhile.
   if (g.challenge?.kind === 'walls' && wallSide(g, z) && random(g) < C.wallChallengeNudge) return 'wall';
   const weight = (p: RunPattern) => PATTERNS[p][0] + (PATTERNS[p][1] - PATTERNS[p][0]) * d;
@@ -578,6 +620,29 @@ const rollLead = (g: BennyRun, speed: number) => C.fireFrom * speed / (g.speed +
 const trailSide = (g: BennyRun, z: number) => (['left', 'right'] as const).find(s => [0, 10, 20, 30].every(k => runnableAt(g, s, z + k)));
 /** A side whose wall can be run on from 25 m before `z` to 5 m after: the way past three pillars. */
 const wallSide = (g: BennyRun, z: number) => (['left', 'right'] as const).find(s => runnableAt(g, s, z - 25) && runnableAt(g, s, z) && runnableAt(g, s, z + 5));
+/** A hay bale in `lane`, laid farther by what it will roll, so that it meets Benny where a still thing laid at `meet` would. */
+const bale = (g: BennyRun, lane: number, meet: number) => add(g, 'fireball', lane, meet + rollLead(g, C.fireSpeed), {bale: true});
+/** A ford from `from`, its stones in `stones` (coins on them), `jump` a stretch of water to jump between two stones; returns its end. */
+function layFord(g: BennyRun, from: number, stones: number[], jump = false): number {
+  const len = C.fordLen[0] + random(g) * (C.fordLen[1] - C.fordLen[0]), to = from + len;
+  const gap = jump ? C.fordJump[0] + random(g) * (C.fordJump[1] - C.fordJump[0]) : 0, mid = from + len / 2;
+  g.fords.push({from, to, stones: [...stones].sort((a, b) => a - b), ...(jump ? {jump: {from: mid - gap / 2, to: mid + gap / 2}} : {})});
+  // Coins on the stones (an arc over the water to jump, in the last ford), and two on the bank before them, leading there.
+  for (const lane of stones) {
+    for (const k of [-4, -2]) add(g, 'coin', lane, from + k);
+    for (let at = from + .8; at < to; at += 1.6) add(g, 'coin', lane, at, jump && Math.abs(at - mid) < gap / 2 + .8 ? {up: 1.2} : {});
+  }
+  return to;
+}
+/** A trap of decor beside a breather of coins (30 Nov. 2026, owner: « il y a trop de moments sans rien »), in a lane other than
+ *  `keep`: a hay bale rolling down, a ruined pillar, or a fence. */
+function layTrap(g: BennyRun, z: number, keep: number[]): void {
+  const lanes = laneList(g).filter(l => !keep.includes(l)); if (!lanes.length) return;
+  const lane = pick(g, lanes), which = random(g);
+  if (which < .35) bale(g, lane, z);
+  else if (which < .85) add(g, 'pillar', lane, z, {ruin: true});
+  else add(g, 'barrier', lane, z);
+}
 /** Lays out one pattern from `z` and returns where it ends. */
 function layPattern(g: BennyRun, pattern: RunPattern, z: number): number {
   const d = runDifficulty(g), all = laneList(g), any = () => pick(g, all), neighbour = (lane: number) => pick(g, all.filter(l => Math.abs(l - lane) === 1));
@@ -587,11 +652,46 @@ function layPattern(g: BennyRun, pattern: RunPattern, z: number): number {
     case 'coins': {
       const side = pick(g, ['left', 'right'] as const);
       // A line of coins along a wall to run on, more often (owner, 14 Nov.): it shows the way up there.
-      if (random(g) < .55 && runnableAt(g, side, z) && runnableAt(g, side, z + 10)) { for (let i = 0; i < 6; i++) add(g, 'wallCoin', wallLane(g, side), z + i * 2); return z + 10; }
+      // (Often a trap of decor beside it, since 30 Nov. 2026: in the meadow, a breather of coins alone left the road empty.)
+      if (random(g) < .55 && runnableAt(g, side, z) && runnableAt(g, side, z + 10)) {
+        for (let i = 0; i < 6; i++) add(g, 'wallCoin', wallLane(g, side), z + i * 2);
+        if (settingAt(g, z) === 'grotte' && random(g) < C.trapChance) layTrap(g, z + 6, []);
+        return z + 10;
+      }
       // A line that drifts to the next lane halfway, sometimes with a power in the middle.
       const lane = any(), next = random(g) < .5 ? neighbour(lane) : lane, power = random(g) < C.powerChance ? pick(g, RUN_POWERS) : null;
       for (let i = 0; i < 6; i++) if (power && i === 2) add(g, 'power', lane, z + i * 2, {power}); else add(g, 'coin', i < 3 ? lane : next, z + i * 2);
+      if (settingAt(g, z) === 'grotte' && random(g) < C.trapChance) layTrap(g, z + 6, [lane, next]);
       return z + 10;
+    }
+    case 'bales': {
+      // Hay bales rolling down the meadow towards Benny (owner, 30 Nov. 2026): one or two lanes, coins in a free one; or a whole row
+      // to jump, an arc of coins over one of them.
+      const count = 1 + (random(g) < .45 + .25 * d ? 1 : 0) + (random(g) < .15 + .3 * d ? 1 : 0);
+      if (count >= g.lanes) {
+        for (const l of all) bale(g, l, z);
+        const lane = any(); [.8, 1.3, 1.5, 1.3, .8].forEach((up, i) => add(g, 'coin', lane, z - 4 + i * 2, {up}));
+        return z;
+      }
+      const lanes = others(g, count), free = pick(g, all.filter(l => !lanes.includes(l)));
+      for (const l of lanes) bale(g, l, z);
+      for (let k = 0; k < 4; k++) add(g, 'coin', free, z - 6 + k * 2);
+      return z;
+    }
+    case 'ford': {
+      // A ford across the road (owner, 30 Nov. 2026): flat stones in one lane or two (never none nor all), the water elsewhere.
+      const stones = others(g, Math.min(g.lanes - 1, random(g) < .35 ? 2 : 1));
+      return layFord(g, z, stones) + 2;
+    }
+    case 'ruinRow': {
+      // A row of ruined pillars with a way through (one or two lanes of them), then a stone of the ruins falling into one lane:
+      // jumped, or gone round.
+      const free = any(), two = g.lanes > 2 && random(g) < .5 + .4 * d;
+      const blocked = two ? all.filter(l => l !== free) : [pick(g, all.filter(l => l !== free))];
+      for (const l of blocked) add(g, 'pillar', l, z, {ruin: true});
+      for (const k of [6, 4, 2, 0]) add(g, 'coin', free, z - k);
+      const at = z + Math.max(10, g.speed * .7); add(g, 'barrier', random(g) < .7 ? free : pick(g, all), at, {rock: 'up', ruin: true});
+      return at;
     }
     case 'voidArc': {
       // Alone before the void: coins along the edge lane, then up and out over the void at a jump's height, then back. The way to
@@ -736,7 +836,11 @@ function layPattern(g: BennyRun, pattern: RunPattern, z: number): number {
       for (let i = 0; i < count; i++) add(g, 'flyer', i % 2 ? neighbour(lane) : lane, z + i * (step + 3));
       return z + (count - 1) * (step + 3);
     }
-    case 'breather': { const lane = any(); for (let i = 0; i < 4; i++) add(g, 'coin', lane, z + i * 2); return z + 6; }
+    case 'breather': {
+      const lane = any(); for (let i = 0; i < 4; i++) add(g, 'coin', lane, z + i * 2);
+      if (settingAt(g, z) === 'grotte' && random(g) < C.trapChance) layTrap(g, z + 4, [lane]);
+      return z + 6;
+    }
     case 'gust': {
       // A gust across the path: nothing in the way for a while past it, coins in the lanes it blows towards.
       const dir: -1 | 1 = random(g) < .5 ? -1 : 1;
@@ -858,6 +962,8 @@ function momentFits(g: BennyRun, kind: RunMoment, z: number): boolean {
     case 'bridge': return !near(z - 25, z + 90);
     // (A row of pillars just before would bring Benny down off her wall right in front of this one.)
     case 'coinRain': return !near(z - 45, z + 30);
+    // The moments of decor belong to the meadow (its bales, fords, ruins and plank bridges).
+    case 'hayHill': case 'river': case 'ruins': case 'plankBridge': case 'steeple': return settingAt(g, z) === 'grotte' && settingAt(g, z + 150) === 'grotte';
     default: return true;
   }
 }
@@ -867,7 +973,11 @@ function momentDue(g: BennyRun, z: number): RunMoment | null {
   if (g.tutorial || g.at - g.paceFrom < C.momentFirstMs || g.at < g.nextMomentAt || g.lanes !== 3 || g.baseLanes !== 3 || g.zones.some(w => w.to > z - 20 && w.from < z + 120)) return null;
   const list = (g.lastMoment ? RUN_MOMENTS.filter(m => m !== g.lastMoment) : RUN_MOMENTS.slice(0, 1)).filter(m => momentFits(g, m, z));
   if (!list.length) return null;
-  const kind = g.lastMoment ? pick(g, list) : list[0];
+  // Past the first, two in three are drawn among the moments of decor (owner, 30 Nov. 2026), when one fits.
+  const isDecor = (m: RunMoment) => (DECOR_MOMENTS as readonly RunMoment[]).includes(m);
+  const decor = list.filter(isDecor), older = list.filter(m => !isDecor(m));
+  let kind = list[0];
+  if (g.lastMoment) { const wanted = random(g) < C.momentDecorShare ? decor : older; kind = pick(g, wanted.length ? wanted : list); }
   g.lastMoment = kind; g.nextMomentAt = g.at + C.momentMs[0] + random(g) * (C.momentMs[1] - C.momentMs[0]);
   return kind;
 }
@@ -911,10 +1021,89 @@ function layMoment(g: BennyRun, kind: RunMoment, z: number): number {
       for (let i = 0; i < count; i++) { add(g, 'pot', lane, z + 6 + i * step); add(g, 'coin', lane, z + 6 + i * step + step * .4); lane = neighbour(lane); }
       end = z + len; break;
     }
+    // The five moments made only of decor (owner, 30 Nov. 2026: « il faut vraiment creuser à fond cette piste »): no creature in them.
+    // Their beats are a time apart at the present speed (`beat`), so that each one leaves room to land a jump and react.
+    case 'hayHill': {
+      // « La colline aux bottes » (the road drawn going down): bales alone from one lane to the next, then two at once (a free lane
+      // with coins), then a row of three to jump; the end, two bales and a fence.
+      const beat = Math.max(12, g.speed * .75); let at = z + 6, lane = pick(g, all);
+      for (let i = 0; i < 3; i++) { bale(g, lane, at); add(g, 'coin', lane, at - 3, {up: 1.3}); lane = pick(g, all.filter(l => l !== lane)); at += beat; }
+      for (let i = 0; i < 2; i++) {
+        const free = pick(g, all); for (const l of all) if (l !== free) bale(g, l, at);
+        for (let k = 0; k < 3; k++) add(g, 'coin', free, at - 4 + k * 2);
+        at += beat;
+      }
+      for (const l of all) bale(g, l, at);
+      [.8, 1.3, 1.5, 1.3, .8].forEach((up, i) => add(g, 'coin', lane, at - 4 + i * 2, {up}));
+      at += beat * 1.1;
+      const fence = pick(g, all); for (const l of all) if (l === fence) add(g, 'barrier', l, at); else bale(g, l, at);
+      end = at + 4; break;
+    }
+    case 'river': {
+      // « La rivière aux trois gués »: three fords, the stones in another lane each time (the order drawn), the last with water to jump
+      // between two stones; between them, short islets with a pot to kick and coins.
+      const order = others(g, 3), islet = Math.max(20, g.speed * 1.4);
+      for (let k = 0; k < 6; k++) add(g, 'coin', order[0], z + k * 2);
+      let at = z + 12;
+      for (let i = 0; i < 3; i++) {
+        const to = layFord(g, at, [order[i]], i === 2);
+        if (i < 2) { const next = order[i + 1]; add(g, 'pot', next, to + islet / 2); for (const k of [.7, .8]) add(g, 'coin', next, to + islet * k); at = to + islet; } else at = to;
+      }
+      end = at + 4; break;
+    }
+    case 'ruins': {
+      // « Les ruines »: stones falling in all lanes but one, two rows of pillars with the way through moving over, then a whole row
+      // of three where the ruined wall (made runnable) is the only way on, and a low arch to roll under.
+      const beat = Math.max(12, g.speed * .75), weave = Math.max(10, g.speed * .7); let at = z + 4, free = pick(g, all);
+      for (const l of all) if (l !== free) add(g, 'barrier', l, at, {rock: 'up', ruin: true});
+      for (let k = 0; k < 3; k++) add(g, 'coin', free, at - 3 + k * 2);
+      at += beat;
+      for (let r = 0; r < 2; r++) { free = neighbour(free); for (const l of all) if (l !== free) add(g, 'pillar', l, at, {ruin: true}); add(g, 'coin', free, at); at += weave; }
+      const row = at + beat * .6;
+      layWalls(g, row + 6 + C.wallSegment);
+      for (const w of g.walls) if (w.to > row - 25 && w.from <= row + 5) { w.runnable = true; w.void = false; w.ruin = true; }
+      for (const l of all) add(g, 'pillar', l, row, {ruin: true});
+      for (const side of ['left', 'right'] as const) for (let k = -8; k <= 2; k += 2.5) add(g, 'wallCoin', wallLane(g, side), row + k);
+      const arch = row + Math.max(18, g.speed * 1.1);
+      for (const l of all) add(g, 'beam', l, arch, {ruin: true});
+      end = arch + 4; break;
+    }
+    case 'plankBridge': {
+      // « Le pont qui s'effondre »: the road becomes a bridge of planks over a ravine; ahead, planks give way lane after lane (never
+      // the three lanes at one place), and holes where planks are missing, to jump. Behind Benny it falls: drawn only.
+      const beat = Math.max(13, g.speed * .8); let at = z + 10, last = -1;
+      const crumble = (lanes: number[]) => { let len = 0; for (const l of lanes) { len = C.pitLen[0] + random(g) * (C.pitLen[1] - C.pitLen[0]); g.pits.push({lane: l, from: at, to: at + len, open: false}); add(g, 'coin', l, at + len / 2, {up: 1.4}); } return len; };
+      const hole = () => { const len = C.plankHole[0] + random(g) * (C.plankHole[1] - C.plankHole[0]); g.holes.push({from: at, to: at + len}); const lane = pick(g, all); for (let i = 0; i < 3; i++) add(g, 'coin', lane, at - 1 + i * (len + 2) / 2, {up: .8 + (i === 1 ? .6 : 0)}); return len; };
+      for (const beatKind of ['one', 'one', 'hole', 'two', 'one', 'hole'] as const) {
+        let len: number;
+        if (beatKind === 'hole') len = hole();
+        else if (beatKind === 'two') { const keep = pick(g, all); last = -1; len = crumble(all.filter(l => l !== keep)); }
+        else { const lane = pick(g, all.filter(l => l !== last)); last = lane; len = crumble([lane]); }
+        at += len + beat;
+      }
+      end = at - beat + 6;
+      g.bridges = g.bridges.filter(b => b.to > g.distance - 60); g.bridges.push({from: z, to: end}); break;
+    }
+    case 'steeple': {
+      // « Le grand steeple »: a tight hurdle race that speeds up: fences to jump, logs to roll under, a fence then a short hole, each
+      // beat a little closer than the last.
+      let gap = Math.max(14, g.speed * 1.05), at = z + 6, last = at; const floor = Math.max(12, g.speed * .85), lane = pick(g, all);
+      for (const beatKind of ['barrier', 'beam', 'barrier', 'beam', 'barrier'] as const) {
+        for (const l of all) add(g, beatKind, l, at);
+        if (beatKind === 'barrier') [.8, 1.3, 1.5, 1.3, .8].forEach((up, i) => add(g, 'coin', lane, at - 4 + i * 2, {up})); else add(g, 'coin', lane, at + 2);
+        last = at; at += gap; gap = Math.max(floor, gap * .92);
+      }
+      // The last fence, then a short hole a run-up later (the jump over the fence landed first).
+      const hole = last + Math.max(11, g.speed * .9), len = C.plankHole[0] + random(g) * (C.plankHole[1] - C.plankHole[0]);
+      g.holes.push({from: hole, to: hole + len});
+      end = hole + len + 4; break;
+    }
   }
   g.moments = g.moments.filter(m => m.to > g.distance - 40); g.moments.push({kind, from: z, to: end});
   return end;
 }
+/** One big moment laid from `z` as the game lays them (for the tests and the laboratory); returns where it ends. */
+export const layRunMoment = (g: BennyRun, kind: RunMoment, z: number): number => layMoment(g, kind, z);
 /** Lays out what comes next on the road, from the seeded draw: patterns, then a gap that shrinks as the run speeds up. */
 function spawn(g: BennyRun): void {
   layWalls(g);
@@ -966,6 +1155,16 @@ function followGusts(g: BennyRun): void {
   }
   g.gusts = g.gusts.filter(w => g.distance < w.z);
 }
+/** The ford with water under `lane` at `z` (m), if any: a lane without stones, or the stretch to jump between two stones. */
+export const waterAt = (g: BennyRun, lane = g.lane, z = g.distance): Ford | undefined =>
+  g.fords.find(f => f.from <= z && z < f.to && (!f.stones.includes(lane) || (!!f.jump && f.jump.from <= z && z < f.jump.to)));
+/** Into the water of a ford, on foot (not in the air, on a wall, on a platform, flying or charging): a splash, then the fall. */
+function followFords(g: BennyRun): void {
+  if (g.fallFrom === null && !g.wall && !g.raised && !inAir(g) && !powerActive(g, 'flight') && !powerActive(g, 'dash') && waterAt(g)) {
+    g.events.push({type: 'splash', lane: g.lane, z: g.distance}); plunge(g);
+  }
+  g.fords = g.fords.filter(f => f.to > g.distance - 10);
+}
 /** The pit under Benny's feet, if any (one that has given way). */
 export const pitAt = (g: BennyRun, lane = g.lane, z = g.distance) => g.pits.find(p => p.open && p.lane === lane && p.from <= z && z < p.to);
 /** Slabs giving way as Benny comes; into one: a bump, then she scrambles out (a hop over the rest). */
@@ -988,7 +1187,8 @@ function leap(g: BennyRun): void {
 }
 const isFoe = (e: RunEntity) => e.kind === 'flyer' || RUN_FOES.includes(e.kind as RunFoe);
 /** What dealt a bump or ended a run (30 Nov. 2026, the owner wants runs lost to the decor far more often than to the creatures):
- *  a creature of the lair, or the decor (barriers, rocks, beams, pillars, balls and carts, and the fall into a gap or a pit). */
+ *  a creature of the lair, or the decor (barriers, rocks, beams, pillars, balls, carts and hay bales, and the fall into a gap, a pit
+ *  or the water of a ford). */
 export type HitCause = 'decor' | 'creature';
 export const hitCause = (e: RunEntity): HitCause => isFoe(e) ? 'creature' : 'decor';
 const strikable = (e: RunEntity) => e.kind === 'pot' || isFoe(e);
@@ -1036,6 +1236,7 @@ function landFromFlight(g: BennyRun): void {
   // The sky's coins she has not reached are gone with the flight.
   g.entities = g.entities.filter(e => !e.sky && (e.kind === 'coin' || e.kind === 'wallCoin' || e.kind === 'power' || e.z < g.distance || e.z > clear));
   g.holes = g.holes.filter(h => h.to < g.distance || h.from > clear); g.pits = g.pits.filter(p => p.to < g.distance || p.from > clear);
+  g.fords = g.fords.filter(f => f.to < g.distance || f.from > clear);
   g.events.push({type: 'landing'});
 }
 function usePower(g: BennyRun, power: RunPower): void {
@@ -1049,7 +1250,7 @@ function usePower(g: BennyRun, power: RunPower): void {
 export function grantRunPower(g: BennyRun, power: RunPower): void { usePower(g, power); }
 function bump(g: BennyRun, e: RunEntity): void {
   g.entities = g.entities.filter(o => o !== e);
-  if (powerActive(g, 'bubble')) { g.active = null; g.events.push({type: 'shield', entity: e}); return; }
+  if (powerActive(g, 'bubble')) { g.active = null; g.events.push({type: 'shield', entity: e}); if (e.bale) g.events.push({type: 'burst', entity: e}); return; }
   g.combo = 0; g.comboUntil = 0;
   // « Run without a bump »: it starts again from here.
   if (g.challenge?.kind === 'clean') g.challenge.from = Math.floor(g.distance);
@@ -1118,7 +1319,9 @@ function meet(g: BennyRun, e: RunEntity): void {
   // Charging: pots and creatures struck, fences, logs and pillars smashed.
   if (powerActive(g, 'dash')) {
     if (e.kind === 'pot' || isFoe(e)) { strike(g, e, 'dash'); return; }
-    g.entities = g.entities.filter(o => o !== e); g.score = Math.min(C.maxScore, g.score + C.dashSmash); g.events.push({type: 'cleared', entity: e, points: C.dashSmash}); return;
+    g.entities = g.entities.filter(o => o !== e); g.score = Math.min(C.maxScore, g.score + C.dashSmash); g.events.push({type: 'cleared', entity: e, points: C.dashSmash});
+    if (e.bale) g.events.push({type: 'burst', entity: e});
+    return;
   }
   // Bounced high: everything on the road passes beneath.
   if (airHeight(g) > C.overHeight) return;
@@ -1196,7 +1399,8 @@ function tick(g: BennyRun): void {
   // Over a gap, the run on a wall does not run out.
   if (g.wall && ((g.at >= g.wall.until && !holeAt(g)) || !runnableAt(g, g.wall.side, g.distance))) endWall(g);
   if (!g.wall && !g.raised && !inAir(g) && !powerActive(g, 'flight') && !powerActive(g, 'dash') && holeAt(g)) plunge(g);
-  if (!g.over) followPits(g);
+  if (!g.over) { followPits(g); followFords(g); }
+  g.bridges = g.bridges.filter(b => b.to > g.distance - 60);
   followGusts(g);
   if (!g.tutorial && g.distance >= (g.kms + 1) * 1000) { g.kms++; const points = C.points.km * g.kms; g.score = Math.min(C.maxScore, g.score + points); g.events.push({type: 'km', km: g.kms, points}); }
   // Under a tunnel of logs, a roll goes on while there is another log just ahead: one long slide.
@@ -1210,7 +1414,7 @@ function tick(g: BennyRun): void {
   for (const e of [...g.entities]) if (e.kind === 'chest' && e.knock) {
     const move = Math.min(e.knock, C.chestFlyStep), left = e.knock - move; e.z += move; e.knock = left > 1e-9 ? left : undefined;
     const broken = () => { g.entities = g.entities.filter(o => o !== e); g.events.push({type: 'crash', entity: e}); };
-    if (holeAt(g, e.z) || g.pits.some(p => p.open && p.lane === e.lane && e.z >= p.from && e.z < p.to)) { broken(); continue; }
+    if (holeAt(g, e.z) || waterAt(g, e.lane, e.z) || g.pits.some(p => p.open && p.lane === e.lane && e.z >= p.from && e.z < p.to)) { broken(); continue; }
     if (g.entities.some(o => o !== e && ['pillar', 'barrier', 'beam'].includes(o.kind) && o.lane === e.lane && Math.abs(o.z - e.z) < C.hitHalf)) { broken(); continue; }
     const met = g.entities.find(o => o !== e && o.lane === e.lane && Math.abs(o.z - e.z) < C.hitHalf && (o.kind === 'pot' || (isFoe(o) && o.kind !== 'chest')));
     if (met) strike(g, met, 'chest');
@@ -1306,7 +1510,7 @@ function arrive(g: BennyRun, from: number, target: number, step: number): void {
 }
 export function runInput(g: BennyRun, now: number, input: RunInput): void {
   advanceBennyRun(g, now);
-  if (!g.over && g.fallFrom !== null && input === 'up' && g.at - g.fallFrom <= C.coyoteMs && (holeAt(g) || pitAt(g))) { g.fallFrom = null; g.events.push({type: 'saved'}); }
+  if (!g.over && g.fallFrom !== null && input === 'up' && g.at - g.fallFrom <= C.coyoteMs && (holeAt(g) || pitAt(g) || waterAt(g))) { g.fallFrom = null; g.events.push({type: 'saved'}); }
   if (g.over || g.fallFrom !== null) return;
   switch (input) {
     case 'left': case 'right': {

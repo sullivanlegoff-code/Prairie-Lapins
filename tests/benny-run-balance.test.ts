@@ -54,8 +54,11 @@ describe('Benny Rampage: what deals the bumps', () => {
 
 /**
  * The measure: the bot over fixed seeds (40, or `RAMPAGE_MESURE` of them), the report printed (docs/rampage-decor-mesures.md keeps
- * them). Only its consistency is checked here; the aim (more runs lost to the decor) comes with the new decor.
+ * them). The owner's aims of 30 Nov. 2026 are checked on the 40 seeds, with some margin (the 200 of the measure are in the doc):
+ * runs lost to the decor (at least 60 % on 200 seeds), as many creatures per kilometre as before (13, ±5 % on 200), the empty road
+ * at least halved (72 % before), the runs not more than a quarter shorter (75.9 s before).
  */
+const BEFORE = {foesPerKm: 13, emptyShare: .72, medianSeconds: 75.9};
 describe('Benny Rampage: balance measure', () => {
   // (Read through `globalThis`: the project's types leave out Node's.)
   const count = Number((globalThis as {process?: {env: Record<string, string | undefined>}}).process?.env.RAMPAGE_MESURE) || 40;
@@ -64,6 +67,9 @@ describe('Benny Rampage: balance measure', () => {
     const {results, ...report} = balanceReport(seeds);
     console.log(`Benny Rampage, ${count} parties du joueur automatique`);
     console.table(report);
+    // The big moments reached, by kind, over all the runs.
+    const moments: Record<string, number> = {}; for (const r of results) for (const [kind, n] of Object.entries(r.moments)) moments[kind] = (moments[kind] ?? 0) + n;
+    console.log('Grands moments atteints', JSON.stringify(moments));
     expect(report.runs).toBe(count);
     expect(report.lostDecor + report.lostCreature + report.alive).toBe(count);
     expect(report.lostFalls).toBeLessThanOrEqual(report.lostDecor);
@@ -75,5 +81,10 @@ describe('Benny Rampage: balance measure', () => {
     }
     expect(report.decorShare).toBeGreaterThanOrEqual(0); expect(report.decorShare).toBeLessThanOrEqual(1);
     expect(report.emptyShare).toBeGreaterThanOrEqual(0); expect(report.emptyShare).toBeLessThanOrEqual(1);
+    // The aims (owner, 30 Nov. 2026: « Mettre autant de créatures mais mettre de vrais moments avec uniquement du décor »).
+    expect(report.decorShare).toBeGreaterThanOrEqual(.55);
+    expect(Math.abs(report.foesPerKm / BEFORE.foesPerKm - 1)).toBeLessThanOrEqual(.08);
+    expect(report.emptyShare).toBeLessThanOrEqual(BEFORE.emptyShare / 2 + .04);
+    expect(report.medianSeconds).toBeGreaterThanOrEqual(BEFORE.medianSeconds * .75 * .92);
   }, 600_000);
 });

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {advanceBennyRun, BENNY_RUN as C, grantRunPower, inCalmStart, isGoldenPot, challengeGoal, comboMultiplier, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents,
+import {advanceBennyRun, BENNY_RUN as C, grantRunPower, inCalmStart, isGoldenPot, challengeGoal, comboMultiplier, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents, waterAt,
   type BennyRun, type RunEntity, type RunKind} from '../src/simulation/bennyRun';
 import {OBSTACLE_HIGH} from '../src/ui/bennyRunLook';
 
@@ -278,7 +278,7 @@ describe('Benny Rampage rules', () => {
   });
   it('changes the setting ahead of Benny when one is due (kept for later): it comes into sight, then she runs into it', () => {
     // (No calm start: the settings would wait for its end.)
-    const g = startBennyRun(0, 11); g.entities = []; g.nextSpawnZ = Infinity; g.lastBumpAt = null; g.calmTo = 0; g.nextSettingAt = g.at + 1000;
+    const g = startBennyRun(0, 11); g.entities = []; g.fords = []; g.nextSpawnZ = Infinity; g.lastBumpAt = null; g.calmTo = 0; g.nextSettingAt = g.at + 1000;
     run(g, g.nextSettingAt - g.at + 10);
     const next = g.upcoming!; expect(next.setting).not.toBe(g.setting); expect(next.z - g.distance).toBeCloseTo(C.settingAhead, 0);
     expect(settingAt(g, g.distance + 10)).toBe(g.setting); expect(settingAt(g, next.z + 1)).toBe(next.setting);
@@ -299,9 +299,9 @@ describe('Benny Rampage rules', () => {
   });
   it('lays the road out in varied patterns: pot slaloms, rows of creatures, coin arcs over barriers, and always a way through', () => {
     const g = startBennyRun(0, 3), seen = new Map<number, RunEntity>(), width = new Map<number, number>(); let wide = false;
-    for (let t = 0; t < 200_000; t += 250) { for (const e of g.entities) { seen.set(e.id, e); width.set(e.z, lanesAt(g, e.z)); } g.entities = g.entities.filter(e => e.z > g.distance + 20); g.pits = g.pits.filter(p => p.from > g.distance + 20); g.holes = g.holes.filter(h => h.from > g.distance + 20); advanceBennyRun(g, t); }
+    for (let t = 0; t < 200_000; t += 250) { for (const e of g.entities) { seen.set(e.id, e); width.set(e.z, lanesAt(g, e.z)); } g.entities = g.entities.filter(e => e.z > g.distance + 20); g.pits = g.pits.filter(p => p.from > g.distance + 20); g.holes = g.holes.filter(h => h.from > g.distance + 20); g.fords = g.fords.filter(f => f.from > g.distance + 20); advanceBennyRun(g, t); }
     // More runs for the rarer things (the powers, the flying monsters).
-    for (const seed of [4, 5]) { const g2 = startBennyRun(0, seed); for (let t = 0; t < 200_000; t += 250) { for (const e of g2.entities) seen.set(-e.id - seed * 1e6, {...e, z: -1e7 - e.id - seed * 1e6}); g2.entities = g2.entities.filter(e => e.z > g2.distance + 20); g2.pits = g2.pits.filter(p => p.from > g2.distance + 20); g2.holes = g2.holes.filter(h => h.from > g2.distance + 20); advanceBennyRun(g2, t); if (g2.zones.length) wide = true; } }
+    for (const seed of [4, 5]) { const g2 = startBennyRun(0, seed); for (let t = 0; t < 200_000; t += 250) { for (const e of g2.entities) seen.set(-e.id - seed * 1e6, {...e, z: -1e7 - e.id - seed * 1e6}); g2.entities = g2.entities.filter(e => e.z > g2.distance + 20); g2.pits = g2.pits.filter(p => p.from > g2.distance + 20); g2.holes = g2.holes.filter(h => h.from > g2.distance + 20); g2.fords = g2.fords.filter(f => f.from > g2.distance + 20); advanceBennyRun(g2, t); if (g2.zones.length) wide = true; } }
     const all = [...seen.values()], kinds = new Set(all.map(e => e.kind));
     for (const kind of ['coin', 'pot', 'barrier', 'beam', 'pillar', 'dragonnet', 'chest', 'ember', 'flyer', 'power'] as const) expect(kinds).toContain(kind);
     expect(all.some(e => e.kind === 'coin' && (e.up ?? 0) > 1)).toBe(true); // A coin arc.
@@ -430,7 +430,7 @@ describe('Benny Rampage rules', () => {
         for (const w of g.walls) walls.set(`${w.side}:${w.from}`, w.runnable);
         for (const h of g.holes) if (!holes.some(o => o.from === h.from)) holes.push({...h});
         g.entities = g.entities.filter(e => e.z > g.distance + 20);
-        advanceBennyRun(g, t); g.lastBumpAt = null; g.fallFrom = null; g.over = false; g.pits = g.pits.filter(p => !p.open); const gap = holeAt(g); if (gap) g.distance = gap.to; // Falls into the void are not the point here: she is carried past.
+        advanceBennyRun(g, t); g.lastBumpAt = null; g.fallFrom = null; g.over = false; g.pits = g.pits.filter(p => !p.open); const gap = holeAt(g) ?? waterAt(g); if (gap) g.distance = gap.to; // Falls into the void (or a ford) are not the point here: she is carried past.
       }
       for (const [z, row] of pillars) if (row.size === width.get(z)) {
         triples++;
@@ -657,7 +657,7 @@ describe('Benny Rampage rules', () => {
     let total = 0;
     for (const seed of [3, 4, 5]) {
       const g = startBennyRun(0, seed, 3); g.setting = 'pont'; let seen = 0;
-      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); run(g, 1000);
+      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); g.fords = g.fords.filter(f => f.from > g.distance + 40); run(g, 1000);
         const vents = g.entities.filter(e => e.geyser); seen += vents.length;
         for (const e of vents) expect(settingAt(g, e.z)).toBe('pont');
         const byZ = new Map<number, number>(); for (const e of vents) byZ.set(e.z, (byZ.get(e.z) ?? 0) + 1);
@@ -832,7 +832,7 @@ describe('Benny Rampage rules', () => {
     let total = 0;
     for (const seed of [3, 4, 5]) {
       const g = startBennyRun(0, seed, 3); let seen = 0;
-      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); run(g, 1000);
+      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); g.fords = g.fords.filter(f => f.from > g.distance + 40); run(g, 1000);
         const rocks = g.entities.filter(e => e.rock); seen += rocks.length;
         for (const e of rocks) expect(settingAt(g, e.z)).toBe('grotte');
         const byZ = new Map<number, number>(); for (const e of rocks) byZ.set(e.z, (byZ.get(e.z) ?? 0) + 1);
@@ -872,7 +872,7 @@ describe('golden pots', () => {
       const g = startBennyRun(0, 4242); g.hearts = already; const ids = new Set<number>(); let most = 0;
       const count = () => { const on = g.entities.filter(e => e.kind === 'heart'); for (const e of on) ids.add(e.id); most = Math.max(most, g.hearts - already + on.length); };
       for (let t = 0; t < 240; t++) {
-        count(); g.entities = g.entities.filter(e => e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin');
+        count(); g.entities = g.entities.filter(e => e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin'); g.fords = [];
         run(g, 1000); if (g.over) break;
         count();
       }
@@ -891,7 +891,7 @@ describe('golden pots', () => {
 function readRoad(seed: number, ms: number, every = 50) {
   const g = startBennyRun(0, seed); const seen = new Map<number, RunEntity>(), moments = new Map<number, {kind: string; from: number; to: number; at: number}>();
   for (let t = every; t <= ms; t += every) {
-    g.over = false; g.fallFrom = null; g.lastBumpAt = null; advanceBennyRun(g, t); takeRunEvents(g); const gap = holeAt(g); if (gap) g.distance = gap.to; // (Carried past a gap: stuck falling in it, the run's clock would go on without the road.)
+    g.over = false; g.fallFrom = null; g.lastBumpAt = null; advanceBennyRun(g, t); takeRunEvents(g); const gap = holeAt(g) ?? waterAt(g); if (gap) g.distance = gap.to; // (Carried past a gap or a ford: stuck falling in it, the run's clock would go on without the road.)
     for (const e of g.entities) if (!seen.has(e.id) && !e.knock && !e.rolling) seen.set(e.id, {...e});
     for (const m of g.moments) if (!moments.has(m.from)) moments.set(m.from, {...m, at: g.at});
   }
@@ -913,7 +913,8 @@ describe('big moments and spacing (16 Nov.)', () => {
   });
   it('makes each big moment out of the existing things: a bridge over the void, dragonnets, coins on blue walls, pots all the way down', () => {
     const kinds = new Set<string>();
-    for (const seed of [21, 22, 23, 24]) {
+    // (Eight runs: since 30 Nov. 2026 two moments in three are made only of decor, see tests/benny-run-decor.test.ts.)
+    for (const seed of [21, 22, 23, 24, 25, 26, 27, 28]) {
       const {g, things, moments, pits} = readRoad(seed * 7919, 240_000, 100);
       for (const m of moments) {
         kinds.add(m.kind);
@@ -929,7 +930,7 @@ describe('big moments and spacing (16 Nov.)', () => {
         }
       }
     }
-    expect([...kinds].sort()).toEqual(['bridge', 'coinRain', 'corridor', 'descent']);
+    for (const kind of ['bridge', 'coinRain', 'corridor', 'descent']) expect(kinds).toContain(kind);
   });
   it('never lays two pots, chests or creatures closer than `laneGap` in one lane (no more piles on the screen)', () => {
     const ground = new Set<RunKind>(['pot', 'chest', 'dragonnet', 'ember', 'flyer']);

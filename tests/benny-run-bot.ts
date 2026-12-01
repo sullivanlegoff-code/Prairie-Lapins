@@ -7,10 +7,11 @@
  * ahead. Each thing is noticed when it comes into that view and can be answered only after a reaction time drawn around
  * `reactMs` (± `reactSpread`); `missChance` of the things are answered badly (half forgotten, half answered `lateMs` too late);
  * a creature is struck (a lane change towards it, or a roll into it) `strikeChance` of the time, otherwise left alone. It jumps
- * barriers, rolling balls and short gaps, rolls under beams, steps aside from pillars, carts and pits, runs up a wall before a row
- * of three pillars or a long gap, and picks up only what lies in its way. Its own draw is seeded: a seed plays the same run.
+ * barriers, rolling balls (hay bales too) and short gaps, rolls under beams, steps aside from pillars, carts and pits, runs up a wall
+ * before a row of three pillars or a long gap, and picks up only what lies in its way. The water of a ford is a pit in each lane without
+ * stones (it goes to the stones, else jumps), the water between two stones a gap to jump. Its own draw is seeded: a seed plays the same run.
  */
-import {advanceBennyRun, BENNY_RUN as C, floorHeight, holeAt, inAir, ledgeHeight, pitAt, reach, runInput, runnableAt, sliding, startBennyRun,
+import {advanceBennyRun, BENNY_RUN as C, floorHeight, holeAt, inAir, ledgeHeight, pitAt, reach, runInput, runnableAt, sliding, startBennyRun, waterAt,
   type BennyRun, type HitCause, type RunEntity, type RunFoe, type RunEvent, type RunInput, RUN_FOES} from '../src/simulation/bennyRun';
 
 export interface BotOptions {
@@ -37,13 +38,15 @@ export const BOT_DEFAULTS: BotOptions = {
 
 export interface BotResult {
   metres: number; ms: number; hits: Record<HitCause, number>; endCause: HitCause | null;
-  /** Whether the run ended by a fall (a gap or a pit), a decor end. */
+  /** Whether the run ended by a fall (a gap, a pit or a ford), a decor end. */
   fell: boolean;
-  /** Creatures on the road met (each one), decor obstacles met (a row of the same kind across the road counts once; a gap or a pit
-   *  once, the bridge's two pits once), and the metres of road past the calm start lying in stretches of 25 m or more with neither. */
+  /** Creatures on the road met (each one), decor obstacles met (a row of the same kind across the road counts once, hay bales too; a
+   *  gap, a pit or a ford once, the bridge's two pits once), and the metres of road past the calm start lying in stretches of 25 m or more with neither. */
   foes: number; decorThings: number; emptyMetres: number;
   /** The road past the calm start (m), what `emptyMetres` is a share of. */
   roadMetres: number;
+  /** The big moments Benny reached, by kind. */
+  moments: Record<string, number>;
 }
 
 const isFoe = (e: RunEntity) => e.kind === 'flyer' || RUN_FOES.includes(e.kind as RunFoe);
@@ -70,6 +73,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
   /** For the measures: every decor thing and creature laid past the calm start, by id (its last place), and the gaps and pits. */
   const things = new Map<number, {foe: boolean; row: string; z: number}>();
   const gaps = new Map<string, {from: number; to: number}>();
+  const moments = new Map<number, string>();
   let lastGesture = -Infinity;
 
   const notice = (key: string, foe = false) => {
@@ -114,6 +118,15 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
       const key = `p${p.lane}:${p.from}`; notice(key);
       out.push({key, lane: p.lane, t, need: p.to - p.from <= JUMPABLE && p.from > g.distance ? 'jump' : 'avoid', z: p.from});
     }
+    // A ford: its water in each lane without stones, gone round to the stones (else jumped, like a pit that cannot be gone round);
+    // the water between two stones, jumped.
+    for (const f of g.fords) {
+      const t = timeTo(f.from); if (t * 1000 > o.lookMs || f.to < g.distance) continue;
+      for (let lane = 0; lane < g.lanes; lane++) {
+        if (!f.stones.includes(lane)) { const key = `f${f.from}:${lane}`; notice(key); out.push({key, lane, t, need: 'avoid', z: f.from}); }
+        else if (f.jump && f.jump.to > g.distance) { const key = `j${f.from}:${lane}`; notice(key); out.push({key, lane, t: timeTo(f.jump.from), need: 'jump', z: f.jump.from}); }
+      }
+    }
     return out.filter(x => known(x.key)).sort((a, b) => a.t - b.t);
   }
 
@@ -124,9 +137,10 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
   function laneSafe(list: Threat[], lane: number, until: number): boolean {
     if (lane < 0 || lane >= g.lanes) return false;
     if (!inAir(g) && ledgeHeight(g, lane, g.distance) - floorHeight(g) > C.stepMax) return false;
-    if (pitAt(g, lane, g.distance)) return false;
+    if (pitAt(g, lane, g.distance) || waterAt(g, lane, g.distance)) return false;
     return !list.some(x => x.lane === lane && (x.need === 'avoid' || (x.need === 'jump' && x.e?.kind !== 'barrier' && x.e?.kind !== 'fireball' && x.t < .15)) && x.t <= until && !springBefore(lane, x.t))
-      && !g.pits.some(p => p.open && p.lane === lane && p.from - g.distance < 2 && p.to > g.distance);
+      && !g.pits.some(p => p.open && p.lane === lane && p.from - g.distance < 2 && p.to > g.distance)
+      && !g.fords.some(f => !f.stones.includes(lane) && f.from - g.distance < 2 && f.to > g.distance);
   }
   const press = (input: RunInput) => { runInput(g, g.at, input); lastGesture = g.at; };
 
@@ -134,7 +148,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
     if (g.over || g.at - lastGesture < o.gestureGapMs) return;
     const list = threats();
     // Falling into a gap or a pit just now: jump from its edge (if it was seen in time).
-    if (g.fallFrom !== null) { if ((holeAt(g) || pitAt(g)) && list.some(x => x.t < .1 && (x.lane === null || x.lane === g.lane))) press('up'); return; }
+    if (g.fallFrom !== null) { if ((holeAt(g) || pitAt(g) || waterAt(g)) && list.some(x => x.t < .1 && (x.lane === null || x.lane === g.lane))) press('up'); return; }
     if (g.wall || g.raised || g.overVoid) return;
     const lane = g.lane, mine = list.filter(x => inLane(x, lane) && x.t >= -.05);
     const first = mine.find(x => x.need !== 'strike' || seen.get(x.key)!.strike);
@@ -189,6 +203,8 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
     }
     for (const h of g.holes) gaps.set(`h${h.from}`, {from: h.from, to: h.to});
     for (const p of g.pits) gaps.set(`p${p.from}`, {from: p.from, to: p.to});
+    for (const f of g.fords) gaps.set(`f${f.from}`, {from: f.from, to: f.to});
+    for (const m of g.moments) moments.set(m.from, m.kind);
   }
 
   record();
@@ -208,6 +224,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
   return {
     metres: Math.floor(end), ms: Math.round(g.at - g.startedAt), hits: {...g.hits}, endCause: g.endCause, fell: g.over && g.fallFrom !== null,
     foes: met.filter(r => r.foe).length, decorThings: rows.size + holesMet.length, emptyMetres: Math.round(emptyMetres), roadMetres: Math.max(0, Math.round(end - g.calmTo)),
+    moments: [...moments.entries()].filter(([from]) => from <= end).reduce<Record<string, number>>((n, [, kind]) => ({...n, [kind]: (n[kind] ?? 0) + 1}), {}),
   };
 }
 
