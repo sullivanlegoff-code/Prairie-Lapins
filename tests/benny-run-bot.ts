@@ -269,6 +269,7 @@ export interface BalanceReport {
   /** The share of the lost runs lost to the decor (0 to 1). */
   decorShare: number;
   hitsDecor: number; hitsCreature: number; hitsLapin: number;
+  /** Creatures and decor met per kilometre of road past the calm start. */
   foesPerKm: number; decorPerKm: number;
   /** The share of the road (past the calm start) in stretches of 25 m or more with nothing to meet. */
   emptyShare: number;
@@ -279,7 +280,9 @@ const round = (x: number, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
 
 export function balanceReport(seeds: readonly number[], opts: Partial<BotOptions> = {}): BalanceReport & {results: BotResult[]} {
   const results = seeds.map(s => playBot(s, opts));
-  const km = results.reduce((n, r) => n + r.metres, 0) / 1000, road = results.reduce((n, r) => n + r.roadMetres, 0);
+  // (Per kilometre of road past the calm start, since 1 Dec. 2026: its 150 m hold no creature and no decor on purpose, and counted
+  // in, they made the road seem emptier than it is.)
+  const road = results.reduce((n, r) => n + r.roadMetres, 0), km = road / 1000;
   const lostDecor = results.filter(r => r.endCause === 'decor').length, lostCreature = results.filter(r => r.endCause === 'creature').length;
   return {
     runs: results.length, lostDecor, lostFalls: results.filter(r => r.fell).length, lostCreature, lostLapin: results.filter(r => r.endCause === 'lapin').length, alive: results.filter(r => r.endCause === null).length,

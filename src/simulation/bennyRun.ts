@@ -67,8 +67,9 @@ export const BENNY_RUN = {
   slideGraceMs: 150,
   /** A jump asked for just before landing is kept for `bufferMs` and done on landing. */
   bufferMs: 220,
-  /** A bump: Benny slows for `stumbleMs`; the Dragon stays `dragonMs`; she also shows for `introMs` at the start. */
-  stumbleMs: 900, stumbleSlow: .7, dragonMs: 10_000, introMs: 3000,
+  /** A bump: Benny slows for `stumbleMs`; the Dragon stays `dragonMs`; she also shows for `introMs` at the start, all along the calm
+   *  start, and `calmDragonMs` past its end (she drops back and flies off then, see `dragonVisible`). */
+  stumbleMs: 900, stumbleSlow: .7, dragonMs: 10_000, introMs: 3000, calmDragonMs: 700,
   /** Combo: strikes less than `comboMs` apart; the multiplier grows by one every `comboStep` strikes, up to `comboMax`. */
   comboMs: 2500, comboStep: 3, comboMax: 5,
   /** Reaching the top multiplier sets off a frenzy: a coin magnet for `frenzyMs` (unless another power is on). */
@@ -118,13 +119,15 @@ export const BENNY_RUN = {
    *  to `gapMin` m (13 and 8.5 since 30 Nov. 2026, were 16 and 10: the meadow's traps fill the empty road while as many creatures
    *  come per kilometre as before, measured in docs/rampage-decor-mesures.md). */
   spawnAhead: 155, firstAt: 8, gapStart: 13, gapMin: 8.5,
-  /** The calm start (owner, 30 Nov. 2026: « Benny cours une dizaine de mètres sans ennemi pour que le joueur rentre dans la course.
-   *  Il y a juste quelques pièces et des murs sur lesquels courir. Ensuite le jeu commence. »): the first `calmLen` m have no pattern
-   *  at all, only a few lines of coins and both walls to run on; the speed stays at `speedStart` and the ramp, the challenges, the
-   *  big moments and the settings wait until Benny is past it. 55 m (about 5 s at the start speed) rather than ten: ten metres would
-   *  not last a second. The tutorial's first step comes just past it too. */
-  calmLen: 55,
-  /** Where the calm start's first coins lie (m): past the ~14 m Benny runs in the opening scene (src/ui/bennyRunOpening.ts), while
+  /** The calm start, the Dragon's chase out of her cave (owner, 30 Nov. 2026: « Benny cours une dizaine de mètres sans ennemi pour
+   *  que le joueur rentre dans la course. Il y a juste quelques pièces et des murs sur lesquels courir. Ensuite le jeu commence. »;
+   *  1 Dec.: « On voit plutôt le dragon nous pourchasser pendant 150 mètres. »): the first `calmLen` m have no pattern at all, nothing
+   *  that can bump (no creature, gap, decor, rabbit of the island, big moment or Heart), only a few lines of coins and both walls to
+   *  run on, and the Dragon on Benny's heels all along (see `dragonVisible`); the speed stays at `speedStart` and the ramp, the
+   *  challenges, the big moments, the rabbits and the settings wait until Benny is past it (about 14 s at the start speed). The
+   *  tutorial's first step comes just past it too. */
+  calmLen: 150,
+  /** Where the calm start's first coins lie (m): past the ~10 m Benny runs out of the cave (src/ui/bennyRunCave.ts, CAVE_M), while
    *  the rules are still, so that no coin is run through there without being picked up. */
   calmCoinsAt: 20,
   /** Share of coin lines carrying a power, and how long each power lasts once picked up (the bubble lasts until a bump, at most this). */
@@ -425,8 +428,9 @@ export interface BennyRun {
   queuedJumpUntil: number;
   /** Where the speed ramp counts from (it waits during the calm start and the tutorial). */
   paceFrom: number;
-  /** Where the calm start ends (m): `calmLen` at the start of a run (a test may set it to 0 to start straight in the game). */
-  calmTo: number;
+  /** Where the calm start ends (m): `calmLen` at the start of a run (a test may set it to 0 to start straight in the game), and
+   *  when Benny left it (null while she has not: the Dragon flies off `calmDragonMs` later). */
+  calmTo: number; calmLeftAt: number | null;
   /** The tutorial of the first run: the present step, and the things placed for it; `waiting` while its first step is not laid
    *  yet (it is laid as Benny nears the end of the calm start, with its advice). */
   tutorial: {step: number; ids: number[]; tries: number; struck: number; waiting?: boolean} | null;
@@ -517,7 +521,7 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
     setting: 'grotte', nextSettingAt: 0, moments: [], nextMomentAt: 0, lastMoment: null, upcoming: null, stumbleUntil: 0, lastBumpAt: null,
     active: null, score: 0, coins: 0, hearts: 0, pots: 0, goldPots: 0, foes: 0, wallRuns: 0, dodges: 0, leaps: 0, combo: 0, comboUntil: 0, bestCombo: 0,
     challenge: null, challengesDone: 0, nextChallengeAt: now + C.challengeFirstMs,
-    over: false, events: [], queuedJumpUntil: 0, paceFrom: now, calmTo: C.calmLen, tutorial: tutorial ? {step: 0, ids: [], tries: 0, struck: 0, waiting: true} : null,
+    over: false, events: [], queuedJumpUntil: 0, paceFrom: now, calmTo: C.calmLen, calmLeftAt: null, tutorial: tutorial ? {step: 0, ids: [], tries: 0, struck: 0, waiting: true} : null,
     hits: {decor: 0, creature: 0, lapin: 0}, endCause: null,
     guest: null, nextGuestAt: now + C.guestFirstMs, lastGuest: null, guestSeed: ((seed >>> 0) ^ 0x9E3779B9) >>> 0 || 1, carry: null, guestMagnetUntil: 0,
   };
@@ -530,16 +534,20 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
 }
 /** Whether Benny is still in the calm start of the run (no pattern, the speed at its start, the challenges and big moments waiting). */
 export const inCalmStart = (g: BennyRun) => g.distance < g.calmTo;
-/** The calm start: both walls runnable all along it (whole segments, so to 72 m), a short trail of wall coins on the left wall to
- *  invite Benny up there, and two easy lines of coins in other lanes. No draw: the run's draws stay as they were. */
+/** The calm start: both walls runnable all along it (whole segments), and a few lines of coins spread over its 150 m: in the middle
+ *  lane, a trail of wall coins on the left wall to invite Benny up there, in the right lane, on the right wall, in the left lane, in
+ *  the middle again. No draw: the run's draws stay as they were. */
 function layCalmStart(g: BennyRun): void {
   layWalls(g, g.calmTo);
   for (const w of g.walls) if (w.from < g.calmTo) { w.runnable = true; w.void = false; }
-  const mid = g.lane, left = 0, right = g.lanes - 1;
-  const from = C.calmCoinsAt;
-  for (let i = 0; i < 4; i++) add(g, 'coin', mid, from + i * 2);
-  for (let i = 0; i < 6; i++) add(g, 'wallCoin', wallLane(g, 'left'), from + 12 + i * 2);
-  for (let i = 0; i < 4; i++) add(g, 'coin', right === mid ? left : right, from + 28 + i * 2);
+  const mid = g.lane, left = 0, right = g.lanes - 1, from = C.calmCoinsAt;
+  const line = (kind: 'coin' | 'wallCoin', lane: number, at: number, n: number) => { for (let i = 0; i < n; i++) add(g, kind, lane, from + at + i * 2); };
+  line('coin', mid, 0, 4);
+  line('wallCoin', wallLane(g, 'left'), 16, 6);
+  line('coin', right === mid ? left : right, 40, 4);
+  line('wallCoin', wallLane(g, 'right'), 62, 6);
+  line('coin', left === mid ? right : left, 86, 4);
+  line('coin', mid, 108, 5);
 }
 
 /** The setting at `z` (m along the road): the present one, or the next one past its start. */
@@ -598,9 +606,10 @@ function followPlatform(g: BennyRun): void {
   g.platforms = g.platforms.filter(p => p.to > g.distance - 10);
   g.ledges = g.ledges.filter(l => l.to > g.distance - 10);
 }
-/** The Dragon shows at the start and for `dragonMs` after a bump. */
-export const dragonVisible = (g: BennyRun) => g.at - g.startedAt < C.introMs || dragonNear(g);
-const dragonNear = (g: BennyRun) => g.lastBumpAt !== null && g.at - g.lastBumpAt < C.dragonMs;
+/** The Dragon shows at the start, all along the calm start (her chase out of the cave) and `calmDragonMs` past it, and for `dragonMs`
+ *  after a bump. Only a bump puts her « on Benny's heels » for the rules (`dragonNear`: a second bump then ends the run). */
+export const dragonVisible = (g: BennyRun) => g.at - g.startedAt < C.introMs || inCalmStart(g) || (g.calmLeftAt !== null && g.at - g.calmLeftAt < C.calmDragonMs) || dragonNear(g);
+export const dragonNear = (g: BennyRun) => g.lastBumpAt !== null && g.at - g.lastBumpAt < C.dragonMs;
 export const comboMultiplier = (combo: number) => Math.min(C.comboMax, 1 + Math.floor(Math.max(0, combo - 1) / C.comboStep));
 export const wallAt = (g: BennyRun, side: Side, z: number) => g.walls.find(w => w.side === side && w.from <= z && z < w.to);
 export const runnableAt = (g: BennyRun, side: Side, z: number) => !!wallAt(g, side, z)?.runnable;
@@ -1538,7 +1547,8 @@ function tick(g: BennyRun): void {
   const base = C.speedStart + (C.speedMax - C.speedStart) * (1 - (1 - runDifficulty(g)) ** C.speedEase) + C.overtimeSpeed * runOvertime(g);
   if (runDifficulty(g) >= 1 && g.pace < Math.min(C.overtimeMax, 1 + Math.floor(runOvertime(g)))) { g.pace++; g.events.push({type: 'faster', pace: g.pace}); }
   g.speed = base * (g.at < g.stumbleUntil ? C.stumbleSlow : 1) * (powerActive(g, 'dash') ? C.dashSpeed : 1);
-  const before = g.distance; g.distance += g.speed * dt;
+  const before = g.distance, calm = inCalmStart(g); g.distance += g.speed * dt;
+  if (calm && !inCalmStart(g)) g.calmLeftAt = g.at;
   // A new setting is chosen ahead, then reached.
   if (g.at >= g.nextSettingAt && !g.upcoming) {
     g.upcoming = {setting: pick(g, RUN_SETTINGS.filter(s => s !== g.setting)), z: g.distance + C.settingAhead}; g.nextSettingAt = g.at + settingDelay(g);

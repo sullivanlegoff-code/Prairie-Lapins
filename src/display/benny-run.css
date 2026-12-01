@@ -12,10 +12,22 @@
 .benny-run-card { position: absolute; z-index: 8; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto;
   display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 18px; background: #fff8e8; border: 3px solid #6b5a3a; box-shadow: 0 10px 30px rgba(0,0,0,.35); text-align: center; }
 .benny-run-card[hidden] { display: none; }
-/* The opening scene (src/ui/bennyRunOpening.ts): a discreet « Touche pour passer » at the bottom (a tap anywhere skips it too). */
-.benny-run-skip { position: absolute; z-index: 7; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; padding: 8px 16px; min-height: 36px;
-  border: 0; border-radius: 18px; background: rgba(30,18,10,.38); color: rgba(255,248,232,.9); font: inherit; font-size: .95rem; font-weight: 700; letter-spacing: .01em; }
-.benny-run-skip[hidden] { display: none; }
+/* The start in the Dragon's cave (src/ui/bennyRunCave.ts, owner 1 Dec. 2026: « un seul message sur l'écran en haut »): one line at
+   the top, gently pulsing, and a discreet cross to leave; the top bar, the tips and the words are hidden until the run starts, then
+   fade in. A touch anywhere (the line too) starts the chase. */
+.benny-run-prompt { position: absolute; z-index: 7; left: 50%; top: calc(env(safe-area-inset-top) + 26px); width: max-content; max-width: calc(100% - 96px); margin: 0;
+  transform: translateX(-50%); pointer-events: none; text-align: center; font-family: var(--kit-font, 'Lilita One', sans-serif); font-weight: 400; font-size: 1.55rem; line-height: 1.15;
+  color: #fff3c2; -webkit-text-stroke: 6px #3b1f0c; paint-order: stroke fill; text-shadow: 0 3px 0 #3b1f0c, 0 5px 12px rgba(0,0,0,.4);
+  animation: benny-run-prompt 2.2s ease-in-out infinite; transition: opacity .3s ease-out; }
+.benny-run-prompt[hidden] { display: none; }
+.benny-run-prompt.benny-run-gone { animation: none; opacity: 0; }
+@keyframes benny-run-prompt { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.benny-run-leave { position: absolute; z-index: 7; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 10px); width: 34px; height: 34px; margin: 0; padding: 0;
+  border: 0; border-radius: 50%; background: rgba(30,18,10,.32); color: rgba(255,248,232,.85); font: inherit; font-size: 1rem; font-weight: 800; line-height: 34px; }
+.benny-run-leave[hidden] { display: none; }
+.benny-run-top, .benny-run-quest, .benny-run-tip, .benny-run-pop, .benny-run-alarm { transition: opacity .45s ease-out, visibility 0s; }
+.benny-run-in-cave :is(.benny-run-top, .benny-run-quest, .benny-run-tip, .benny-run-pop, .benny-run-alarm) { opacity: 0 !important; visibility: hidden; transition: none; }
+@media (prefers-reduced-motion: reduce) { .benny-run-prompt { animation: none; } }
 .benny-run-card p { margin: 0; }
 .benny-run-title { font-size: 1.4rem; font-weight: 800; }
 .benny-run-record { font-weight: 800; color: #b0582a; }

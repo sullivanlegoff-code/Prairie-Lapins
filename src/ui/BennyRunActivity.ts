@@ -16,7 +16,8 @@ import {LABORATORY_BUILD} from '../config/runtime';
 import {LEGENDARY_EVOLVED_PARTS} from '../config/legendaryArt';
 import {rabbitBlinkArt} from '../config/rabbitBlinkArt';
 import {preferWebp} from '../display/webpTwins';
-import {BACK_LEAD_MS, HOARD, LOOT_FLY_MS, LOOT_GAP_MS, OPENING_CUES, OPENING_MS, newOpeningShot, openingShot, type OpeningCueKind} from './bennyRunOpening';
+import {BACK_LEAD_MS, CAVE, CHASE_CUES, CHASE_MS, newCaveShot, caveShot, waitingShot, type ChaseCueKind} from './bennyRunCave';
+import {createBennyIdle} from './bennyRunIdle';
 
 // The run's tables (sizes, timings, decor, fog, words): src/ui/bennyRunLook.ts.
 import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, HOP_MS, HOP_HEIGHT, ROLL_TURN, GLIDE, WALL_TILT, WING_FPS, GALLOP_M,
@@ -60,7 +61,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   waitForArt?: number;
   /** The rewarded runs left today and how many a day (said on the start card); nothing said when absent. */
   rewardedLeft?: () => {left: number; perDay: number} | null;
-  /** The opening scene before each run (bennyRunOpening.ts); false only for tests that start straight in the run. */
+  /** The start in the Dragon's cave before each run (bennyRunCave.ts); false only for tests that start straight in the run. */
   opening?: boolean;
 } = {}) {
   const time = pausableClock(options.clock ?? (() => performance.now())), clock = time.now, frame = options.frame ?? (step => requestAnimationFrame(step));
@@ -75,7 +76,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
 <div class="benny-run-alarm" aria-hidden="true"></div>
 <p class="benny-run-tip" aria-live="polite" hidden></p>
 <p class="benny-run-pop" aria-hidden="true"></p>
-<button type="button" class="benny-run-skip" data-benny-run-skip hidden>Touche pour passer</button>
+<p class="benny-run-prompt" data-benny-run-prompt hidden>Touche pour commencer à jouer</p>
+<button type="button" class="benny-run-leave" data-benny-run-leave aria-label="Quitter" hidden>✕</button>
 <div class="benny-run-card" data-benny-run-card></div>
 <div class="benny-run-turn" data-benny-run-turn hidden><div class="benny-run-phone" aria-hidden="true"></div><p>Tourne ton iPhone à la verticale pour jouer à Benny Rampage</p></div>`;
   host.append(layer);
@@ -84,7 +86,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   const score = $<HTMLElement>('.benny-run-score'), metres = $<HTMLElement>('.benny-run-metres'), coins = $<HTMLElement>('.benny-run-coins'), hearts = $<HTMLElement>('.benny-run-hearts');
   const challengeLine = $<HTMLElement>('.benny-run-challenge'), quest = $<HTMLElement>('.benny-run-quest'), questFill = $<HTMLElement>('.benny-run-quest-bar span');
   const tipLine = $<HTMLElement>('.benny-run-tip'), lives = $<HTMLElement>('.benny-run-lives'), lastLife = $<HTMLElement>('.benny-run-life:last-child'), mult = $<HTMLElement>('.benny-run-mult');
-  const powerLine = $<HTMLElement>('.benny-run-power'), turn = $<HTMLElement>('[data-benny-run-turn]'), skip = $<HTMLButtonElement>('[data-benny-run-skip]');
+  const powerLine = $<HTMLElement>('.benny-run-power'), turn = $<HTMLElement>('[data-benny-run-turn]');
+  const prompt = $<HTMLElement>('[data-benny-run-prompt]'), leave = $<HTMLButtonElement>('[data-benny-run-leave]');
   const sideways = () => window.innerWidth > window.innerHeight;
   const context = canvas.getContext('2d');
   const abort = new AbortController();
@@ -164,9 +167,9 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   // behind, its wingless back bodies and its two back wings at the shoulders, appearing and folding away as on the island.
   type FlightFrameRect = {frame: {x: number; y: number; w: number; h: number}; spriteSourceSize: {x: number; y: number}; sourceSize: {w: number; h: number}};
   const wingArt: {image: HTMLImageElement | null; frames: Record<string, FlightFrameRect> | null; ready: boolean} = {image: null, frames: null, ready: false};
-  // The opening scene's Dragon (bennyRunOpening.ts): the island's evolved Dragon, side on and sitting (owner's painting), in four
+  // The Dragon of the cave at the start (bennyRunCave.ts): the island's evolved Dragon, side on and sitting (owner's painting), in four
   // small pictures loaded with the run's: her body without its wing, the wing (turning about its root, behind her), her body with
-  // its mouth open, and her shut eyelids. One missing: the scene plays without her.
+  // its mouth open, and her shut eyelids. One missing: the cave shows without her.
   const LAIR = LEGENDARY_EVOLVED_PARTS.dragon, LAIR_LIDS = rabbitBlinkArt('dragon', true)?.patches.find(p => p.kind === 'eyes-closed') ?? null;
   const LAIR_FILES = {body: LAIR.body.url, wing: LAIR.part.url, mouth: LAIR.mouth?.url ?? null, lids: LAIR_LIDS?.url ?? null};
   type LairPart = keyof typeof LAIR_FILES;
@@ -174,6 +177,10 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   const lair = Object.fromEntries(LAIR_PARTS.map(k => [k, {image: null, ready: false, failed: false}])) as Record<LairPart, {image: HTMLImageElement | null; ready: boolean; failed: boolean}>;
   /** Each of her pictures loaded, or given up (failed to load): the run does not wait for a missing one. */
   const lairSettled = () => LAIR_PARTS.every(k => !LAIR_FILES[k] || lair[k].ready || lair[k].failed);
+  // The cave's painting (owner's pick B, 1 Dec. 2026), loaded with the run's pictures; Benny waiting in it as in her enclosure
+  // (bennyRunIdle.ts): her rest sprite A1 loaded with them too, her atlas only while the cave is on screen.
+  const cavePicture: {image: HTMLImageElement | null; ready: boolean; failed: boolean} = {image: null, ready: false, failed: false};
+  const idle = createBennyIdle();
   // The painted sky of the new decor (the floating isles at sunset), shown above the horizon in every setting.
   // Each world its own (16 Nov.): smoke and a red glow over the lava, a cold sky over the snow.
   const skyPictures = Object.fromEntries(RUN_SETTINGS.map(s => [s, {image: null, ready: false}])) as Record<RunSetting, {image: HTMLImageElement | null; ready: boolean}>;
@@ -224,7 +231,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   const haze: [number, number, number] = [FOG_RGB[0] / 255, FOG_RGB[1] / 255, FOG_RGB[2] / 255];
   const hazeRgb = (a: number) => `rgba(${FOG},${a})`;
   /** Everything a run needs to look right from its first metre: the floor, the sides, Benny's gallop and the creatures. */
-  const artReady = () => decorReady() && stripsPrepared(!!floor).every(k => strips.get(k)?.pic) && (['benny', 'benny-galop', 'creatures', 'objets', 'pieces', 'obstacles'] as const).every(n => art[n].ready) && skyPictures.grotte.ready && lairSettled();
+  const artReady = () => decorReady() && stripsPrepared(!!floor).every(k => strips.get(k)?.pic) && (['benny', 'benny-galop', 'creatures', 'objets', 'pieces', 'obstacles'] as const).every(n => art[n].ready) && skyPictures.grotte.ready && lairSettled()
+    && (cavePicture.ready || cavePicture.failed) && idle.spriteReady;
   /** Counts the times the run's pictures were let go (`releaseArt`): a picture still loading from before is then dropped. */
   let artRound = 0;
   const decoded = (image: HTMLImageElement) => (typeof image.decode === 'function' ? image.decode() : Promise.resolve()).catch(() => undefined);
@@ -268,6 +276,11 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       const image = new Image(); image.decoding = 'async'; image.onload = () => { void decoded(image).then(() => { if (current()) part.ready = true; }); };
       image.onerror = () => { if (current()) part.failed = true; }; image.src = preferWebp(url); part.image = image;
     }
+    if (!cavePicture.image) {
+      const image = new Image(); image.decoding = 'async'; image.onload = () => { void decoded(image).then(() => { if (current()) cavePicture.ready = true; }); };
+      image.onerror = () => { if (current()) cavePicture.failed = true; }; image.src = `${import.meta.env.BASE_URL}${CAVE.picture.url}`; cavePicture.image = image;
+    }
+    idle.loadSprite();
     for (const name of PAINTED) {
       if (art[name].image) continue;
       const image = new Image(); image.decoding = 'async'; image.onload = () => { void decoded(image).then(() => { if (current()) art[name].ready = true; }); };
@@ -287,6 +300,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     guestArt.release();
     drop(wingArt.image); Object.assign(wingArt, {image: null, frames: null, ready: false});
     for (const k of LAIR_PARTS) { const image = lair[k].image; if (image) image.onerror = null; drop(image); lair[k] = {image: null, ready: false, failed: false}; }
+    if (cavePicture.image) cavePicture.image.onerror = null; drop(cavePicture.image); Object.assign(cavePicture, {image: null, ready: false, failed: false});
+    idle.release(true);
     for (const el of layers.values()) if (el) el.width = el.height = 0; layers.clear();
     if (layerEl) layerEl.width = layerEl.height = 0;
     floor?.release(); if (floor) floor.canvas.hidden = true;
@@ -2040,15 +2055,18 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     }
     if (drop > 0) c.restore();
   }
-  /** How long before the run's start its Dragon began rising from below (ms): she rises during the opening scene's last moment
-   *  (BACK_LEAD_MS), so that a Dragon is always on screen as the flying one leaves; 0 when the scene was skipped or not played. */
+  /** How long before the run's start its Dragon began rising from below (ms): she rises during the cave's last moment
+   *  (BACK_LEAD_MS), so that a Dragon is always on screen as the flying one leaves; 0 when the cave was not played. */
   let backLead = 0;
   function dragon(c: CanvasRenderingContext2D, g: BennyRun): void {
     if (!dragonVisible(g)) return;
     // Behind Benny (between her and the camera), on her outer side, at the very bottom of the screen (the close camera: her head and wings rise into view, Benny stays in sight): she swoops in from below, then hovers.
-    const lead = g.lastBumpAt === null ? backLead : 0, at = g.at + lead;
-    const since = g.lastBumpAt === null ? g.at - g.startedAt + lead : g.at - g.lastBumpAt, left = g.lastBumpAt === null ? BENNY_RUN.introMs : BENNY_RUN.dragonMs;
-    const out = Math.min(1, since / 450, Math.max(0, (left - since) / 450));
+    // (After a bump, for `dragonMs`; else from the start, on Benny's heels all along the calm start, dropping back and flying off
+    // `calmDragonMs` past it, or `introMs` after the start when there is no calm start.)
+    const bumped = g.lastBumpAt !== null && g.at - g.lastBumpAt < BENNY_RUN.dragonMs, lead = bumped ? 0 : backLead, at = g.at + lead;
+    const since = bumped ? g.at - g.lastBumpAt! : g.at - g.startedAt + lead;
+    const left = bumped ? BENNY_RUN.dragonMs - since : g.distance < g.calmTo ? Infinity : g.calmLeftAt !== null ? g.calmLeftAt + BENNY_RUN.calmDragonMs - g.at : BENNY_RUN.introMs - since;
+    const out = Math.min(1, since / 450, Math.max(0, left / 450));
     const side = viewLane > (lanes - 1) / 2 ? -1 : 1, x = laneX(viewLane) + side * 1.7, ahead = -4 - (1 - out) * 3;
     const p = project(x, ahead, 1.1 + Math.sin(at / 260) * .15), size = .7 * p.s;
     c.save(); c.globalAlpha = out;
@@ -2068,72 +2086,69 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.fillStyle = '#b23a48'; c.beginPath(); c.ellipse(p.x, head, size * .38, size * .3, 0, 0, Math.PI * 2); c.fill();
     c.restore();
   }
-  // ── The opening scene (bennyRunOpening.ts: its timeline; here only drawn): Benny steals from the sleeping Dragon, who wakes,
-  // roars and takes off after her; the run then takes over without a cut. Nothing is made while it is drawn (iPhone): the shot, the
-  // shake, the spots and the gradient are kept from frame to frame.
-  /** The scene under way: when it started (screen clock) and how many of its cues are played; null once the run has taken over. */
-  let opening: {at: number; played: number} | null = null;
-  const shot = newOpeningShot(), filmShake = {at: 0, ms: 1e6, px: 0};
-  /** Where the hoard and the Dragon's head are on screen this frame (for the sprays, the « z » and the « ! »), its scale (px/m). */
-  const spot = {x: 0, y: 0, k: 0, dk: 0, headX: 0, headY: 0, noseX: 0, noseY: 0, seen: false};
-  /** When the spray of coins flew from the heap (screen clock; -1 not yet), and from where; the last stride that puffed dust. */
-  let lootAt = -1, lootX = 0, lootY = 0, filmStride = -1;
-  /** The spray's coins: each one's lean sideways and height of arc (px), set once. */
-  const LOOT_N = 14, lootSide = Array.from({length: LOOT_N}, (_, i) => ((i * 47) % 13 - 6) * 11), lootArc = Array.from({length: LOOT_N}, (_, i) => 70 + (i * 29) % 60);
-  const SPIN_FRAMES = ['spin-1', 'spin-2', 'spin-3', 'spin-4', 'spin-5', 'spin-6', 'spin-7', 'spin-8'] as const;
-  /** The hoard, around HOARD (m: across, along, up, wide, at HOARD.scale): coins behind her, the Dragon sitting on it, two chests,
-   *  a golden pot and a heap of coins in front; drawn from the farthest. */
-  type HoardBit = {kind: 'coin' | 'chest' | 'pot' | 'dragon'; dx: number; dz: number; up: number; w: number};
-  const HOARD_BITS: readonly HoardBit[] = ([
-    ...[-.95, -.5, .45, .95].map((dx): HoardBit => ({kind: 'coin', dx, dz: .55, up: 0, w: .42})),
-    {kind: 'dragon', dx: .2, dz: .15, up: 0, w: 0},
-    {kind: 'chest', dx: 1.3, dz: -.1, up: 0, w: .95}, {kind: 'chest', dx: -1.25, dz: -.35, up: 0, w: 1},
-    ...[0, 1, 2].flatMap(row => Array.from({length: 5 - row}, (_, i): HoardBit => ({kind: 'coin', dx: (i - (4 - row) / 2) * .4, dz: -.6 - row * .02, up: row * .19, w: .42}))),
-    {kind: 'pot', dx: -.5, dz: -.95, up: 0, w: .75},
-    ...[-1.15, .15, .85].map((dx): HoardBit => ({kind: 'coin', dx, dz: -1.25, up: 0, w: .36})),
-  ] as HoardBit[]).map(b => ({...b, dx: b.dx * HOARD.scale, dz: b.dz * HOARD.scale, up: b.up * HOARD.scale, w: b.w * HOARD.scale})).sort((a, b) => b.dz - a.dz || a.up - b.up);
-  /** The glints on the hoard (m from it: across, up), twinkling one after the other. */
-  const GLINTS: readonly (readonly [number, number])[] = [[-.7, .45], [.5, .7], [-1.4, .9], [1.2, 1.05], [-.1, .2], [.95, .3]];
+  // ── The start in the Dragon's cave (bennyRunCave.ts: its timeline; bennyRunIdle.ts: Benny as in her enclosure; here only drawn):
+  // the cave waits for a touch, without a time limit; then the Dragon wakes, roars and takes off after Benny, who bolts out of the
+  // cave; the run takes over without a cut. Nothing is made while it is drawn (iPhone): the shot, the shake and the spots are kept
+  // from frame to frame; no other full-screen canvas.
+  /** The cave on screen: waiting for a touch (`at` null), or its chase under way since `at` (screen clock) with `played` of its cues
+   *  played; null once the run has taken over (or when it is not played). */
+  let cave: {at: number | null; played: number} | null = null;
+  const shot = newCaveShot(), caveShake = {at: 0, ms: 1e6, px: 0};
+  /** Where the hoard is on screen this frame (its foot, half its width), and the Dragon's head, nose and scale there (px per metre of
+   *  her 4.5 m sitting height), for the dust, the « z » and the « ! ». */
+  const spot = {x: 0, y: 0, wide: 0, dk: 0, headX: 0, headY: 0, noseX: 0, noseY: 0};
+  /** Where the Dragon sits with the cave at rest (her feet, kept whole on screen) and her height sitting (px). */
+  const seatAt = {x: 0, y: 0, high: 0};
+  /** The last stride that puffed dust; the screen clock of Benny's last step in the cave. */
+  let filmStride = -1, idleAt = 0;
+  /** The cave's scale (screen px per picture px) at rest: it covers the screen with 16 px to spare (the shake), its way out on the
+   *  run's vanishing point (HORIZON, in the middle). */
+  const caveScale = () => { const P = CAVE.picture, E = CAVE.exit;
+    return Math.max((width + 32) / P.width, (height * HORIZON + 16) / (E.y * P.height), (height * (1 - HORIZON) + 16) / ((1 - E.y) * P.height)); };
+  /** A point of the cave's picture (shares of it) on screen, the cave grown `zoom` times about its way out. */
+  const caveX = (fx: number, zoom = shot.zoom) => width / 2 + (fx - CAVE.exit.x) * CAVE.picture.width * caveScale() * zoom;
+  const caveY = (fy: number, zoom = shot.zoom) => height * HORIZON + (fy - CAVE.exit.y) * CAVE.picture.height * caveScale() * zoom;
+  /** A point seen with the cave at rest, grown with it about its way out. */
+  const zoomX = (x: number) => width / 2 + (x - width / 2) * shot.zoom, zoomY = (y: number) => height * HORIZON + (y - height * HORIZON) * shot.zoom;
+  /** The glints on the gold (shares of the picture), twinkling one after the other while she sleeps. */
+  const GLINTS: readonly (readonly [number, number])[] = [[.55, .445], [.68, .47], [.83, .45], [.9, .5], [.61, .505], [.76, .525]];
+  /** The way the player asked: reduced motion (Benny then only blinks, as in her enclosure). */
+  const reducedMotion = () => !!still?.matches;
+  /** The groundline of the run `ahead` m in front of Benny, `up` m high (px). */
   const groundY = (ahead: number, up: number) => height * HORIZON + (cameraHeight() + camUp - up) * scaleAt(ahead);
-  /** Benny's spot this frame (her feet), and her size. */
-  const filmBennyX = () => screenX(laneX(viewLane) + shot.tremble, 0);
-  /** The hoard and its Dragon, `ahead` m in front of Benny. */
-  function hoard(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
-    const ahead = HOARD.z - g.distance; spot.seen = false;
-    if (ahead <= NEAR) return;
-    const k = scaleAt(ahead); spot.x = screenX(HOARD.x, ahead); spot.y = groundY(ahead, 0); spot.k = k; spot.seen = true;
-    // Its shadow on the ground, then each piece from the farthest.
-    c.globalAlpha = .22; c.fillStyle = '#2a1a0c'; c.beginPath(); c.ellipse(spot.x, spot.y, 2.3 * HOARD.scale * k, .45 * HOARD.scale * k, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
-    for (let i = 0; i < HOARD_BITS.length; i++) {
-      const b = HOARD_BITS[i], a = ahead + b.dz, x = screenX(HOARD.x + b.dx, a), y = groundY(a, b.up), s = scaleAt(a);
-      if (b.kind === 'dragon') { lairDragon(c, g); continue; }
-      if (b.kind === 'chest') { fitted(c, 'chests', 'intact', x, y, b.w * s); continue; }
-      if (b.kind === 'pot') { fitted(c, 'objets', 'pot-gold', x, y, b.w * s); continue; }
-      // A coin lies face up and, now and then, one after another, turns once in the light.
-      const turn = ((now / 2600 + i * .37) % 1) * 3;
-      fitted(c, 'pieces', SPIN_FRAMES[turn < 1 ? Math.floor(turn * 8) : 0], x, y, b.w * s);
+  /** Benny's spot in the run (her feet) this frame. */
+  const filmBennyX = () => screenX(laneX(viewLane), 0);
+  function placeSeat(): void {
+    const high = height * CAVE.dragonHigh, image = lair.body.image, half = high * (image?.naturalWidth || 477) / (image?.naturalHeight || 449) / 2;
+    seatAt.x = Math.min(width - half - 6, Math.max(half + 6, caveX(CAVE.hoard.x, 1))); seatAt.y = caveY(CAVE.hoard.top, 1); seatAt.high = high;
+  }
+  /** The cave's painting (grown about its way out and fading at the end of the chase), its glints, the rings of dust of the roar and
+   *  the Dragon sitting on her hoard. */
+  function caveBack(c: CanvasRenderingContext2D, now: number): void {
+    const P = CAVE.picture, H = CAVE.hoard, k = caveScale() * shot.zoom, image = cavePicture.image;
+    c.globalAlpha = shot.alpha;
+    if (cavePicture.ready && image) c.drawImage(image, caveX(0), caveY(0), P.width * k, P.height * k);
+    else { c.fillStyle = '#3a2a1c'; c.fillRect(-20, -20, width + 40, height + 40); }
+    spot.x = caveX(H.x); spot.y = caveY(H.foot); spot.wide = (caveX(H.right) - caveX(H.left)) / 2;
+    if (!shot.flying && cavePicture.ready) for (let i = 0; i < GLINTS.length; i++) {
+      const p = (now / 1300 + i * .29) % 1, a = Math.sin(p * Math.PI); if (a < .05) continue;
+      c.globalAlpha = shot.alpha * a * .9; sprite(c, 'eclats', i % 2 ? 'spark' : 'star', caveX(GLINTS[i][0]), caveY(GLINTS[i][1]), height * shot.zoom * (.022 + .016 * a), now / 700 + i);
     }
-    // Golden glints over it while it is whole.
-    if (shot.dragon === 'sleep' || shot.dragon === 'wake') for (let i = 0; i < GLINTS.length; i++) {
-      const p = ((now / 1100 + i * .29) % 1), a = Math.sin(p * Math.PI); if (a < .05) continue;
-      c.globalAlpha = a * .9; sprite(c, 'eclats', i % 2 ? 'spark' : 'star', spot.x + GLINTS[i][0] * HOARD.scale * k, spot.y - GLINTS[i][1] * HOARD.scale * k, (.28 + .2 * a) * HOARD.scale * k, now / 700 + i);
-    }
-    c.globalAlpha = 1;
     // The rings of dust of the roar, spreading on the ground from the hoard.
     if (shot.ring >= 0) for (let i = 0; i < 2; i++) {
       const r = Math.min(1, Math.max(0, shot.ring * 1.3 - i * .3)); if (r <= 0 || r >= 1) continue;
-      const rad = (1.4 + r * 6) * k; c.globalAlpha = (1 - r) * .75; c.strokeStyle = '#efdcb4'; c.lineWidth = 9 * (1 - r) + 2;
-      c.beginPath(); c.ellipse(spot.x, spot.y, rad, rad * .3, 0, 0, Math.PI * 2); c.stroke();
+      const rad = spot.wide * (.75 + r * 1.5); c.globalAlpha = shot.alpha * (1 - r) * .75; c.strokeStyle = '#efdcb4'; c.lineWidth = 9 * (1 - r) + 2;
+      c.beginPath(); c.ellipse(spot.x, spot.y, rad, rad * .26, 0, 0, Math.PI * 2); c.stroke();
     }
-    c.globalAlpha = 1;
+    c.globalAlpha = shot.alpha; lairDragon(c); c.globalAlpha = 1;
   }
-  /** The island's Dragon (her own paintings), sitting on her hoard turned to the road (mirrored), until she leaps up. */
-  function lairDragon(c: CanvasRenderingContext2D, g: BennyRun): void {
+  /** The island's Dragon (her own paintings), sitting on her hoard turned to the path (mirrored), until she leaps up. */
+  function lairDragon(c: CanvasRenderingContext2D): void {
     if (shot.flying) return;
     const body = lair[shot.mouthOpen && lair.mouth.ready ? 'mouth' : 'body'], image = body.image; if (!body.ready || !image) return;
-    const ahead = HOARD.z + .15 * HOARD.scale - g.distance; if (ahead <= NEAR) return;
-    const k = scaleAt(ahead), iw = image.naturalWidth || 477, ih = image.naturalHeight || 449, x = screenX(HOARD.x + .2 * HOARD.scale, ahead), y = groundY(ahead, HOARD.seat);
-    const size = HOARD.high * k / ih, sx = size * (1 + (1 - shot.breath) * .6), sy = size * shot.breath;
+    placeSeat();
+    const iw = image.naturalWidth || 477, ih = image.naturalHeight || 449, x = zoomX(seatAt.x), y = zoomY(seatAt.y), high = seatAt.high * shot.zoom;
+    const size = high / ih, sx = size * (1 + (1 - shot.breath) * .6), sy = size * shot.breath;
     c.save(); c.translate(x, y); c.scale(-sx, sy); c.translate(-iw / 2, -ih * .985);
     // Her wing behind her, turning about its root; her body; her eyelids while she sleeps.
     const wing = lair.wing.image;
@@ -2144,65 +2159,55 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.restore();
     // (Mirrored: a point (px, py) of her painting is at x - (px - iw / 2) * sx; her nose's tip is at (468, 165).)
     spot.headX = x - (385 - iw / 2) * sx; spot.headY = y + (8 - ih * .985) * sy;
-    spot.noseX = x - (468 - iw / 2) * sx; spot.noseY = y + (165 - ih * .985) * sy; spot.dk = k;
+    spot.noseX = x - (468 - iw / 2) * sx; spot.noseY = y + (165 - ih * .985) * sy; spot.dk = high / 4.5;
   }
   /** Flying (from her leap on): the run's Dragon seen from the front, wings spread, cross (« face »), over her hoard, her wing beat a
-   *  little squash, leaning towards Benny; then up and away past the top right, growing as she passes over the camera. */
-  function faceDragon(c: CanvasRenderingContext2D, g: BennyRun): void {
-    if (!shot.flying || shot.alpha <= 0 || !art.dragon.ready) return;
-    const ahead = HOARD.z + .15 * HOARD.scale + shot.follow - g.distance; if (ahead <= NEAR + .5) return;
-    const k = scaleAt(ahead), x = screenX(HOARD.x + .2 * HOARD.scale + shot.drift, ahead), y = groundY(ahead, HOARD.seat + HOARD.high * .5 + shot.up), side = HOARD.face * k;
-    // Her shadow on the ground under her, fainter the higher she flies.
-    c.globalAlpha = .25 * shot.alpha / (1 + shot.up * .5); c.fillStyle = '#000'; c.beginPath(); c.ellipse(x, groundY(ahead, 0), 1.5 * k, .32 * k, 0, 0, Math.PI * 2); c.fill();
-    c.globalAlpha = shot.alpha;
+   *  little squash, leaning towards Benny; then up and over the camera, growing, and gone. */
+  function faceDragon(c: CanvasRenderingContext2D): void {
+    if (!shot.flying || shot.dragonAlpha <= 0 || !art.dragon.ready) return;
+    placeSeat();
+    const r = shot.rise, high = seatAt.high * shot.zoom, x0 = zoomX(seatAt.x), side = high * 1.25 * (1 + 1.5 * r * r);
+    const x = x0 + (width / 2 - x0) * .45 * r, y = zoomY(seatAt.y) - high * (.5 + shot.up) - r * r * height * .95;
+    // Her shadow on the hoard under her while she hovers.
+    if (r < .2) { c.globalAlpha = .22 * shot.alpha * (1 - r * 5); c.fillStyle = '#000'; c.beginPath(); c.ellipse(x0, zoomY(seatAt.y), high * .35, high * .07, 0, 0, Math.PI * 2); c.fill(); }
+    c.globalAlpha = shot.dragonAlpha;
     c.save(); c.translate(x, y); c.rotate(shot.lean); c.scale(1 + (1 - shot.squash) * .5, shot.squash);
     paint(c, 'dragon', 'face', 0, 0, side);
     c.restore(); c.globalAlpha = 1;
   }
-  /** Benny in the scene: her picture of the moment on her feet, her shadow. */
-  function filmBenny(c: CanvasRenderingContext2D, g: BennyRun): void {
-    const s = scaleAt(0) * BENNY_SIZE, x = filmBennyX(), y = groundY(0, 0), hop = shot.hop / .16;
-    c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x, y, s * .44 * (1 - hop * .15), s * .12 * (1 - hop * .15), 0, 0, Math.PI * 2); c.fill();
-    paint(c, shot.sheet, shot.frame, x, groundY(0, shot.hop), s * PAINTED_BENNY, shot.mirror);
+  /** Benny in the cave: as in her enclosure while it waits, frozen ears up when the Dragon wakes (turned to her), then galloping off
+   *  (the run's pictures from behind), from her spot in the cave to her place in the run. Never drawn in shapes. */
+  function caveBenny(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
+    const P = CAVE.benny, high = height * P.high, x0 = Number.isNaN(idle.x) ? width * P.x : idle.x, y0 = height * P.feet;
+    if (shot.benny !== 'flee') { idle.draw(c, x0 + shot.tremble * high, y0, high, now, shot.benny === 'alert' ? 'ears-3' : undefined, shot.benny === 'alert' ? 1 : idle.facing); return; }
+    // Her painted square in the run is this much bigger than her height there.
+    const s = scaleAt(0), runSide = s * BENNY_SIZE * PAINTED_BENNY, square = runSide / (bennyMetres * s), m = shot.move;
+    const x = x0 + (filmBennyX() - x0) * m, y = y0 + (groundY(0, 0) - y0) * m, side = high * square + (runSide - high * square) * m;
+    c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x, y, side * .24, side * .065, 0, 0, Math.PI * 2); c.fill();
+    paint(c, 'benny-galop', shot.frame, x, y, side);
     // Galloping off: a puff of dust behind a paw every other stride (as in the run).
     const st = Math.floor(g.distance / 1.6);
-    if (shot.sheet === 'benny-galop' && shot.speed > 3 && st !== filmStride && st % 2 === 0) dust(x + (st % 4 ? .25 : -.25) * scaleAt(0), y, s * .22, st % 4 ? 1 : -1, 1, 2.4);
+    if (shot.speed > 3 && st !== filmStride && st % 2 === 0) dust(x + (st % 4 ? .25 : -.25) * s, y, side * .12, st % 4 ? 1 : -1, 1, 2.4);
     filmStride = st;
   }
-  /** The whole scene on the road: the hoard ahead of Benny (behind her once she has run past it), and her. */
-  function scene(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
-    if (HOARD.z - g.distance > 0) { hoard(c, g, now); filmBenny(c, g); }
-    else { filmBenny(c, g); hoard(c, g, now); }
-    // Flying, she is high over them both.
-    faceDragon(c, g);
-  }
+  /** What stands in front of the cave's painting: the flying Dragon, then Benny. */
+  function caveFront(c: CanvasRenderingContext2D, g: BennyRun, now: number): void { faceDragon(c); caveBenny(c, g, now); }
   const Z_FONT = "28px 'Lilita One', 'Trebuchet MS', system-ui";
   /** The « z » of her sleep, rising from her nose, and the « ! » over her head as she wakes (drawn over everything). */
-  function sceneMarks(c: CanvasRenderingContext2D, now: number): void {
-    if (!lair.body.ready) return;
+  function caveMarks(c: CanvasRenderingContext2D, now: number): void {
+    if (!lair.body.ready || spot.dk <= 0 || shot.flying) return;
     c.font = Z_FONT; c.textAlign = 'center'; c.lineJoin = 'round'; c.strokeStyle = '#3b2a1a'; c.lineWidth = 5;
-    if (shot.snore > 0 && spot.dk > 0 && !shot.flying) for (let i = 0; i < 3; i++) {
-      const p = (now / 1800 + i / 3) % 1, size = Math.max(18, (.5 + .8 * p) * spot.dk) / 28;
+    if (shot.snore > 0) for (let i = 0; i < 3; i++) {
+      const p = (now / 2100 + i / 3) % 1, size = Math.max(16, (.5 + .8 * p) * spot.dk) / 28;
       c.globalAlpha = shot.snore * Math.min(1, p * 8) * (1 - p) ** .8; c.fillStyle = '#ffffff';
       c.save(); c.translate(spot.noseX - p * spot.dk * .8 - Math.sin(p * 5 + i) * spot.dk * .15, spot.noseY - p * spot.dk * 1.8); c.scale(size, size); c.strokeText('z', 0, 0); c.fillText('z', 0, 0); c.restore();
     }
-    if (shot.alert > 0 && !shot.flying) {
+    if (shot.alert > 0) {
       const pop = shot.alert < 1 ? shot.alert * 1.35 : 1, size = pop * spot.dk * .9 / 28;
       c.globalAlpha = Math.min(1, shot.alert * 1.5); c.fillStyle = '#ffd23a';
       c.save(); c.translate(spot.headX, spot.headY - spot.dk * .25); c.scale(size, size); c.strokeText('!', 0, 0); c.fillText('!', 0, 0); c.restore();
     }
     c.globalAlpha = 1;
-  }
-  /** The coins of the theft, flying from the heap to the coin counter (a sight only: the run's coins are not counted). */
-  function lootFlight(c: CanvasRenderingContext2D, now: number): void {
-    if (lootAt < 0) return;
-    const to = coinTarget(); let flying = false;
-    for (let i = 0; i < LOOT_N; i++) {
-      const k = (now - lootAt - i * LOOT_GAP_MS * .5) / LOOT_FLY_MS; if (k < 0 || k >= 1) { flying ||= k < 0; continue; } flying = true;
-      const e = k * k, x = lootX + lootSide[i] * Math.sin(k * Math.PI) + (to.x - lootX) * e, y = lootY + (to.y - lootY) * e - Math.sin(k * Math.PI) * lootArc[i], r = 15 - 6 * k;
-      fitted(c, 'pieces', SPIN_FRAMES[Math.floor(now / 60 + i) % 8], x, y + r, r * 2);
-    }
-    if (!flying) lootAt = -1;
   }
   /** The red veil at the screen's edges during the roar (its gradient made once for the screen's size). */
   let veilGrad: CanvasGradient | null = null, veilW = 0, veilH = 0;
@@ -2212,57 +2217,70 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       veilW = width; veilH = height; veilGrad = c.createRadialGradient(width / 2, height / 2, Math.min(width, height) * .28, width / 2, height / 2, Math.max(width, height) * .7);
       veilGrad.addColorStop(0, 'rgba(190,20,25,0)'); veilGrad.addColorStop(1, 'rgba(190,20,25,1)');
     }
-    c.globalAlpha = shot.veil * .55; c.fillStyle = veilGrad; c.fillRect(0, 0, width, height); c.globalAlpha = 1;
+    c.globalAlpha = shot.veil * .55; c.fillStyle = veilGrad; c.fillRect(-20, -20, width + 40, height + 40); c.globalAlpha = 1;
   }
-  /** Plays one moment of the scene, once: its sounds, words, sprays. */
-  function cue(at: OpeningCueKind, n: number, now: number): void {
-    const s = scaleAt(0) * BENNY_SIZE, bx = filmBennyX(), by = groundY(0, 0), k = spot.k || s * .4;
-    switch (at) {
-      case 'title': word('Benny Rampage', WORD.big); break;
-      case 'step': dust(bx, by, s * .2, n % 2 ? 1 : -1, 1, 2.2); sound('land', 2.2); break;
-      case 'hit': {
-        // The wand on the heap: a streak from it, a star, gold flying up; the coins fly off to the counter.
-        const hx = spot.x - .5 * k, hy = spot.y - .35 * k;
-        streaks.push({x0: bx + s * .45, y0: by - s * .85, x1: hx, y1: hy, at: now}); impactStar(hx, hy, k);
-        pieces(hx, hy, ['gold-1', 'gold-2', 'spark', 'star'], 12, 420, k * .32, {spread: .55, up: .7, fall: 1500, life: 700});
-        lootAt = now; lootX = hx; lootY = hy; sound('strike'); sound('pot', 1.25); shakeFor('strike'); break;
-      }
-      case 'coin': sound('coin', 1 + n * .1); break;
+  /** Plays one moment of the chase, once: its sounds, dust and coins. */
+  function cue(kind: ChaseCueKind): void {
+    const P = CAVE.benny, bx = Number.isNaN(idle.x) ? width * P.x : idle.x, by = height * P.feet, b = height * P.high, k = spot.wide;
+    switch (kind) {
       case 'eye': sound('dodge', .55); break;
-      case 'roar': sound('rumble', .6); sound('bump', .5); break;
+      case 'roar':
+        // The roar: the ground shakes, dust rises around the hoard and coins roll off it onto the path.
+        sound('rumble', .6); sound('bump', .5); later(120, () => sound('shock', .6));
+        pieces(spot.x - k * .7, spot.y - k * .12, ['gold-1', 'gold-2'], 9, 300, k * .14, {spread: .35, dir: -1, up: .25, fall: 1300, life: 900, spin: 10});
+        pieces(spot.x + k * .5, spot.y - k * .12, ['gold-1', 'gold-2'], 5, 260, k * .13, {spread: .35, dir: 1, up: .25, fall: 1300, life: 800, spin: 10});
+        dust(spot.x - k, spot.y, k * .55, -1, 2); dust(spot.x + k, spot.y, k * .55, 1, 2); break;
       case 'leap':
-        // She leaps off her hoard: a burst of dust, the heap scattered, her roar.
+        // She leaps off her hoard: a burst of dust, the gold scattered.
         sound('shock', .8); sound('whoosh', .7); later(150, () => sound('rumble', .45)); later(400, () => sound('rumble', .4));
-        pieces(spot.x, spot.y - .3 * k, ['gold-1', 'gold-2', 'spark'], 16, 560, k * .32, {spread: .9, up: .5, fall: 1700, life: 800});
-        pieces(spot.x, spot.y - .2 * k, ['dust-big', 'dust-small'], 8, 260, k * 1.3, {spread: .7, up: .2, fall: -60, grow: 1, life: 700, spin: .8});
-        dust(spot.x - 1.8 * k, spot.y, k * 1.4, -1, 3); dust(spot.x + 1.8 * k, spot.y, k * 1.4, 1, 3);
-        word('GRAOOOU !', WORD.big); break;
-      case 'flee': sound('whoosh', 1.1); dust(bx - s * .2, by, s * .4, -1, 2); dust(bx + s * .2, by, s * .4, 1, 2); break;
-      case 'lift': sound('whoosh', .65); sound('rumble', 1.1); if (spot.seen) { dust(spot.x - 1.2 * k, spot.y, k * 1.2, -1, 2); dust(spot.x + 1.2 * k, spot.y, k * 1.2, 1, 2); } break;
-      case 'run': word('Cours, Benny !', WORD.big); break;
+        pieces(spot.x, spot.y - k * .35, ['gold-1', 'gold-2', 'spark'], 14, 520, k * .14, {spread: .9, up: .5, fall: 1700, life: 800});
+        pieces(spot.x, spot.y - k * .25, ['dust-big', 'dust-small'], 7, 240, k * .6, {spread: .7, up: .2, fall: -60, grow: 1, life: 700, spin: .8});
+        break;
+      case 'flee': sound('whoosh', 1.1); dust(bx - b * .2, by, b * .45, -1, 2); dust(bx + b * .2, by, b * .45, 1, 2); break;
+      case 'lift': sound('whoosh', .65); sound('rumble', 1.1); break;
     }
   }
-  /** One frame of the scene: true while it plays (false once the run has taken over). */
-  function film(now: number): boolean {
-    const g = game, o = opening; if (!g || !o) return false;
-    const t = now - o.at;
-    if (t >= OPENING_MS) { relay(false); return false; }
-    openingShot(t, shot); g.distance = shot.distance; backLead = shot.back * BACK_LEAD_MS;
-    while (o.played < shot.cues) { const k = OPENING_CUES[o.played++]; cue(k.kind, k.n, now); }
-    if (shot.shake > 0) { filmShake.at = now; filmShake.px = shot.shake; shake = filmShake; } else if (shake === filmShake) shake = null;
-    lastLoopAt = now; watchFrames(now); notices();
+  /** Shows or hides what only the cave has (its one line at the top, its discreet cross) and hides the run's top bar meanwhile. */
+  function caveShown(on: boolean): void {
+    layer.classList.toggle('benny-run-in-cave', on); hide(prompt, !on); hide(leave, !on); prompt.classList.remove('benny-run-gone');
+  }
+  /** One frame of the cave: true while it is on screen (false once the run has taken over). */
+  function caveFrame(now: number): boolean {
+    const g = game, cv = cave; if (!g || !cv) return false;
+    lastLoopAt = now; watchFrames(now);
+    if (cv.at === null) {
+      // Waiting, without a time limit: the Dragon asleep, Benny as in her enclosure. The rules stand still.
+      const dt = Math.min(100, Math.max(0, now - idleAt)); idleAt = now;
+      waitingShot(now, shot);
+      idle.step(dt, reducedMotion(), width * CAVE.benny.path[0], width * CAVE.benny.path[1], height * CAVE.benny.high);
+      const c = context, t0 = performance.now();
+      if (c) { caveBack(c, now); caveFront(c, g, now); caveMarks(c, now); }
+      drawMs = performance.now() - t0;
+      return true;
+    }
+    const t = now - cv.at;
+    if (t >= CHASE_MS) { relay(); return false; }
+    caveShot(t, shot, now); g.distance = shot.distance; backLead = shot.back * BACK_LEAD_MS;
+    while (cv.played < shot.cues) cue(CHASE_CUES[cv.played++].kind);
+    if (shot.shake > 0) { caveShake.at = now; caveShake.px = shot.shake; shake = caveShake; } else if (shake === caveShake) shake = null;
+    notices();
     const t0 = performance.now(); draw(now); drawMs = performance.now() - t0;
     return true;
   }
-  /** The run takes over where the scene ends (or at once, skipped): the same distance, lane, speed and gallop; its clock starts
-   *  where it stood (the scene's time is not the run's), so its Dragon rises from below at once and its calm start follows. */
-  function relay(skipped: boolean): void {
-    const g = game; if (!g || !opening) return;
-    opening = null; hide(skip, true);
-    openingShot(OPENING_MS, shot); g.distance = shot.distance; viewLane = g.lane; laneSpeed = 0; lootAt = -1; backLead = skipped ? 0 : BACK_LEAD_MS;
-    if (shake === filmShake) shake = null;
+  /** The touch in the cave (not a gesture of the run): the Dragon spots Benny and the chase starts. */
+  function chase(): void {
+    if (!cave || cave.at !== null || !running || sideways()) return;
+    cave.at = clock(); cave.played = 0; prompt.classList.add('benny-run-gone');
+  }
+  /** The run takes over where the chase ends: the same distance, lane, speed and gallop; its clock starts where it stood (the cave's
+   *  time is not the run's), its Dragon on Benny's heels, the top bar fading in. Benny's atlas is let go at once (22 MB decoded). */
+  function relay(): void {
+    const g = game; if (!g || !cave) return;
+    cave = null; caveShown(false); idle.release();
+    caveShot(CHASE_MS, shot); g.distance = shot.distance; viewLane = g.lane; laneSpeed = 0; backLead = BACK_LEAD_MS;
+    if (shake === caveShake) shake = null;
     slowLost += Math.max(0, gameTime() - g.at); lastLoopAt = clock();
-    if (skipped) { camUp = 0; words.clear(); word('Cours, Benny !', WORD.big); }
+    hud();
   }
   /** A number in the game's lettering: gold, outlined in dark brown. */
   function goldText(c: CanvasRenderingContext2D, text: string, x: number, y: number, px: number): void {
@@ -2363,8 +2381,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     const onWall = (wallX() - .45 - laneX(lanes - 1)) / LANE_WIDTH, target = g.wall ? (g.wall.side === 'left' ? -onWall : lanes - 1 + onWall) : g.overVoid ? (g.overVoid === 'left' ? -1 : lanes) : g.lane;
     // A spring: she is carried a little past her lane and settles; onto a wall, straight there (no swing through the wall).
     // (A bound from one wall to the other takes its time, so that she is seen flying across: about a third of a second.)
-    // (In the opening scene, she is where the scene puts her.)
-    if (opening) { viewLane = g.lane + shot.aside; laneSpeed = 0; }
+    // (Running out of the cave, she is in her lane.)
+    if (cave) { viewLane = g.lane; laneSpeed = 0; }
     else if (g.wall || Math.abs(target - viewLane) > lanes) { viewLane += (target - viewLane) * Math.min(1, dt * (g.wall && Math.abs(target - viewLane) > 1.5 ? 9 : 24)); laneSpeed = 0; }
     else { for (let left = dt; left > 0; left -= 1 / 240) { const h = Math.min(left, 1 / 240); laneSpeed += ((target - viewLane) * GLIDE.pull - laneSpeed * GLIDE.damp) * h; viewLane += laneSpeed * h; } }
     // On a wall, she tips over onto it (eased).
@@ -2373,9 +2391,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     if (pending.length) { const due = pending.filter(e => e.at <= now); pending = pending.filter(e => e.at > now); for (const e of due) e.run(); }
     { const side = g.wall ? (g.wall.side === 'left' ? -1 : 1) : 0, toX = side ? laneX(side < 0 ? 0 : lanes - 1) * CAM_LANE : laneX(viewLane) * CAM_LANE, toUp = floorHeight(g) * .4 + (bouncing(g) ? (runHeight(g) - floorHeight(g)) * .45 : 0)
         // (Flying at 6 m the camera rises with her, as for a bounce, so that she stays well in sight in landscape.)
-        + (powerActive(g, 'flight') ? (bennyHeight(g) - floorHeight(g)) * .55 : 0)
-        // (The opening scene's wide shot: the camera higher, coming down to her.)
-        + (opening ? shot.lift : 0);
+        + (powerActive(g, 'flight') ? (bennyHeight(g) - floorHeight(g)) * .55 : 0);
       bend = BEND * (Math.sin(g.distance / 150) + .55 * Math.sin(g.distance / 67 + 1.3)) / 1.55;
       camX += (toX - camX) * Math.min(1, dt * 7); camUp += (toUp - camUp) * Math.min(1, dt * 4); }
     // Crossing from one wall to the other: a bound through the air.
@@ -2389,7 +2405,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     road(c, g, SETTING_COLOURS[g.setting]);
     if (decorReady()) weather(c, g, now);
     speedLines(c, g, now);
-    if (opening && shot.streaks > 0) streakLines(c, now, shot.streaks * .55);
+    if (cave && shot.streaks > 0) streakLines(c, now, shot.streaks * .55);
     if (!ending) fx.screen(c, view, now, width, height, height * HORIZON);
     platforms(c, g); ledges(c, g);
     wallCue(c, g, now);
@@ -2409,6 +2425,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     guestDrawn(c, g, now, false);
     for (const gh of ghosts) vanish(c, g, {...gh.e, z: g.distance + Math.max(GHOST_AHEAD, gh.ahead)}, Math.max(0, (now - gh.at) / (GHOST_MS[gh.e.kind] ?? 240)), gh.dir, now >= gh.at && now - gh.at < HIT_FLASH_MS ? 1 - (now - gh.at) / HIT_FLASH_MS : 0);
     // During the end scene, Benny and the Dragon are in the scene, not on the road.
+    // Running out of the cave: its painting over the road, growing about its way out and fading (the dust and coins over it).
+    if (cave) caveBack(c, now);
     // The painted pieces (shards, sparks, dust) fly where the blow lands, in front of her: drawn before Benny, they never hide her.
     bits = bits.filter(b => now - b.at < b.life);
     for (const b of bits) { if (!b.frame) continue; const t = (now - b.at) / 1000, k = (now - b.at) / b.life; c.globalAlpha = Math.min(1, (1 - k) / (b.fade ?? .4));
@@ -2419,7 +2437,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     const over = overAll(g);
     if (over) for (const e of ahead) if (e.z - g.distance <= 0) thing(c, g, e);
     splashesDrawn(c, g, now, false);
-    if (opening) scene(c, g, now);
+    if (cave) caveFront(c, g, now);
     else if (!ending) benny(c, g, now);
     if (!over) for (const e of ahead) if (e.z - g.distance <= 0) thing(c, g, e);
     guestDrawn(c, g, now, true);
@@ -2428,7 +2446,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.globalAlpha = 1;
     // Under the gate: its pillars go by on both sides, then a flash of the new world's light.
     if (arch && arch.z - g.distance <= 0) drawGate(c, g, arch);
-    if (!ending && (!opening || shot.back > 0)) dragon(c, g);
+    if (!ending && (!cave || shot.back > 0)) dragon(c, g);
     if (!ending) fallCatch(c, g, now);
     // Shards and sparkles.
     // Impact rings: a white circle that opens and fades where a strike lands.
@@ -2446,7 +2464,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.globalAlpha = 1;
     // The powers' embers, droplets, sparks and rings.
     fx.particles(c, now);
-    if (!opening && !ending) guestBubble(c, g);
+    if (!cave && !ending) guestBubble(c, g);
     c.restore();
     // Through the gate: the new world's light washes over the screen and fades.
     if (now - settingSince < GATE_FLASH) { const k = 1 - (now - settingSince) / GATE_FLASH, tone = SKY_FOOT[g.setting];
@@ -2456,7 +2474,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       const k = 1 - (now - hurtAt) / 400, grad = c.createRadialGradient(width / 2, height / 2, Math.min(width, height) * .3, width / 2, height / 2, Math.max(width, height) * .7);
       grad.addColorStop(0, 'rgba(200,40,40,0)'); grad.addColorStop(1, `rgba(200,40,40,${.45 * k})`); c.fillStyle = grad; c.fillRect(0, 0, width, height);
     }
-    if (opening) { veil(c); sceneMarks(c, now); lootFlight(c, now); }
+    if (cave) { veil(c); caveMarks(c, now); }
     flashes = flashes.filter(f => now - f.at < FLASH_MS);
     // Points spring out gold and outlined (a strike's bigger), jump, then float up and fade.
     c.textAlign = 'center'; c.lineJoin = 'round';
@@ -2639,8 +2657,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   function loop(): void {
     if (!running || !game) return;
     const now = clock();
-    // The opening scene plays first: the rules wait (no step, no event), the road and Benny move as it says.
-    if (opening && film(now)) { if (running) frame(loop); return; }
+    // The cave first: the rules wait (no step, no event) while it waits for a touch and during the chase out of it.
+    if (cave && caveFrame(now)) { if (running) frame(loop); return; }
     if (now < slowUntil) slowLost += Math.min(50, Math.max(0, now - lastLoopAt)) * (1 - SLOW_RATE);
     { const behind = gameTime() - game.at; if (behind > CATCH_UP_MS) slowLost += behind - CATCH_UP_MS; }
     lastLoopAt = now; watchFrames(now); advanceBennyRun(game, gameTime()); react(); announceHoles(game); hud();
@@ -2659,7 +2677,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     try { draw(now); } finally { g.at = at; g.distance = distance; }
   }
   function input(gesture: RunInput): void {
-    if (!running || !game || sideways() || opening) return;
+    if (!running || !game || sideways() || cave) return;
     const g = game, wasAir = inAir(g), wasRolling = sliding(g);
     runInput(g, gameTime(), gesture);
     if (gesture === 'up' && inAir(g) && g.airFrom === g.at && !wasAir) sound('jump', .96 + Math.random() * .08);
@@ -2779,8 +2797,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
    * (coins, Hearts, record, within the day's rewarded runs), then its end card is shown. Anywhere else, the screen closes.
    */
   function quitRun(): void {
-    if (!game || !inRun || ending) { close(); return; }
-    opening = null; hide(skip, true);
+    // (In the cave nothing has been run yet: the screen closes, nothing recorded.)
+    if (!game || !inRun || ending || cave) { close(); return; }
     clearTimeout(countdown); countdown = undefined; clearTimeout(stopTimer); time.resume();
     running = false; tips.clear(); words.clear(); coinFlights = []; tally = {count: 0, last: -1e9}; layer.classList.remove('benny-run-chased'); notices();
     stopped = true; showEnd();
@@ -2833,11 +2851,12 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; boomAt = -1e9; guestSpot = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; splashes = []; splashed = -1; fx.reset(); powerFrom = -1e9; bubbleWas = false; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
     holesAnnounced = 0; lastHoleSeen = -1; geysersUp.clear(); rocksDown.clear(); ghosts = []; pounces = []; gustAt = null;
     inRun = true; stopped = false;
-    // The opening scene first (its title in its wide shot), unless a test starts straight in the run.
-    const withScene = options.opening !== false;
-    opening = withScene ? {at: clock(), played: 0} : null; hide(skip, !withScene); lootAt = -1; filmStride = -1; backLead = 0; spot.dk = 0;
-    if (withScene) { openingShot(0, shot); camUp = shot.lift; }
-    hud(); if (!withScene) word('Benny Rampage', WORD.big); frame(loop);
+    // The cave first (owner, 1 Dec. 2026), its one line at the top and the top bar hidden, unless a test starts straight in the run.
+    // Benny's atlas is loaded now, only for the cave.
+    const withCave = options.opening !== false;
+    cave = withCave ? {at: null, played: 0} : null; caveShown(withCave); filmStride = -1; backLead = 0; spot.dk = 0; idleAt = clock();
+    if (withCave) { idle.reset(); idle.load(); waitingShot(0, shot); }
+    hud(); if (!withCave) word('Benny Rampage', WORD.big); frame(loop);
   }
   /** Starts at once when the pictures are ready (or when nothing is to wait for); otherwise says « Chargement… » on the button and
    *  starts as soon as they are, or after `waitForArt` ms at most. */
@@ -2868,6 +2887,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     for (const st of strips.values()) for (const level of st.pic ?? []) all.push(level.el);
     for (const name of PAINTED) all.push(art[name].image);
     for (const k of LAIR_PARTS) all.push(lair[k].image);
+    all.push(cavePicture.image);
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
     for (const image of all) if (image) try { c.drawImage(image, 0, 0, 2, 2); } catch { /* Not loaded: nothing to ready. */ }
     c.clearRect(0, 0, 4, 4); c.restore();
@@ -2898,7 +2918,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   }
   function close(): void {
     if (layer.hidden) return;
-    ending = null; counting = null; opening = null; hide(skip, true);
+    ending = null; counting = null; cave = null; caveShown(false);
     clearTimeout(stopTimer); clearTimeout(countdown); countdown = undefined; clearTimeout(artWait); artWait = undefined;
     running = false; inRun = false; time.resume(); game = null; layer.hidden = true; tips.clear(); words.clear(); layer.classList.remove('benny-run-chased'); notices();
     window.dispatchEvent(new CustomEvent(FULLSCREEN_ACTIVITY_EVENT, {detail: false})); releaseArt(); options.onExit?.();
@@ -2906,9 +2926,11 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   /** The 3, 2, 1 before the run goes on after a pause. */
   let countdown: ReturnType<typeof setTimeout> | undefined;
   function pause(): void {
+    // Waiting in the cave: nothing to freeze, the cave waits (a hidden tab draws nothing meanwhile).
+    if (cave && cave.at === null) return;
     if (!running && !countdown) return;
     if (countdown) { clearTimeout(countdown); countdown = undefined; } else time.pause();
-    running = false; layer.classList.remove('benny-run-chased'); notices(); hide(skip, true);
+    running = false; layer.classList.remove('benny-run-chased'); notices();
     const ch = game?.challenge, again = button('Reprendre', resume, 'bennyRunResume'), quit = button('Quitter', quitRun, 'bennyRunQuit'); again.classList.add('benny-run-again'); quit.classList.add('secondary');
     // What the run has won so far (lot 2.7): « Quitter » keeps it.
     const won = game ? [plural(game.coins, 'pièce'), ...(game.hearts ? [plural(game.hearts, 'Cœur')] : [])].join(' et ') : '';
@@ -2918,8 +2940,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   }
   function resume(): void {
     if (sideways() || running || countdown || !game) return;
-    // In the opening scene: it goes on at once, where it stood (nothing to put a thumb back on yet).
-    if (opening) { card.hidden = true; hide(skip, false); time.resume(); running = true; lastDrawAt = clock(); lastLoopAt = clock(); frame(loop); return; }
+    // In the chase out of the cave: it goes on at once, where it stood (nothing to put a thumb back on yet).
+    if (cave) { card.hidden = true; time.resume(); running = true; lastDrawAt = clock(); lastLoopAt = clock(); frame(loop); return; }
     card.hidden = true; draw(clock());
     // Time to put a thumb back on the screen: 3, 2, 1, then the run goes on.
     let n = 3;
@@ -2938,8 +2960,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   canvas.addEventListener('pointerdown', event => {
     // A tap skips the end scene.
     if (ending) { event.preventDefault(); const done = ending.done; ending = null; done(); return; }
-    // A tap skips the opening scene (the touch is not a gesture of the run).
-    if (opening) { event.preventDefault(); if (running) { relay(true); hud(); } return; }
+    // A touch in the cave starts the chase (it is not a gesture of the run); during the chase, nothing.
+    if (cave) { event.preventDefault(); chase(); return; }
     event.preventDefault(); touch = {x: event.clientX, y: event.clientY, id: event.pointerId, moved: false}; }, {signal: abort.signal});
   canvas.addEventListener('pointermove', event => {
     if (!touch || touch.id !== event.pointerId || touch.moved) return;
@@ -2957,7 +2979,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   }, {signal: abort.signal});
   canvas.addEventListener('pointercancel', () => { touch = null; }, {signal: abort.signal});
   $<HTMLButtonElement>('[data-benny-run-exit]').addEventListener('click', () => quitRun(), {signal: abort.signal});
-  skip.addEventListener('click', event => { event.stopPropagation(); if (opening && running) { relay(true); hud(); } }, {signal: abort.signal});
+  leave.addEventListener('click', event => { event.stopPropagation(); close(); }, {signal: abort.signal});
   $<HTMLButtonElement>('[data-benny-run-pause]').addEventListener('click', () => pause(), {signal: abort.signal});
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, {signal: abort.signal});
   // The control centre or a call over the game (the page stays visible but loses the focus): paused too.
@@ -2973,8 +2995,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   document.addEventListener('keydown', event => {
     if (layer.hidden) return;
     if (event.key === 'Escape') { event.preventDefault(); quitRun(); return; }
-    // (Not a key held down from « C'est parti ! »: only a new press skips the opening scene.)
-    if (opening && running && !event.repeat && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); relay(true); hud(); return; }
+    // In the cave, Space or Enter starts the chase like a touch (only a new press, not a key held down from « C'est parti ! »).
+    if (cave && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); if (!event.repeat) chase(); return; }
     const gesture = keys[event.key]; if (gesture && running) { event.preventDefault(); input(gesture); }
   }, {signal: abort.signal});
 

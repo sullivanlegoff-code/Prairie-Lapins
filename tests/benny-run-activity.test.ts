@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountBennyRunActivity} from '../src/ui/BennyRunActivity';
 
 /** The run's screen, driven by a hand clock and hand frames (no canvas drawing in happy-dom). These tests start straight in the run
- *  (`opening: false`): the opening scene before it has its own tests, in benny-run-opening.test.ts. */
+ *  (`opening: false`): the start in the Dragon's cave before it has its own tests, in benny-run-cave.test.ts. */
 function mount(best = 0) {
   let now = 1000; const frames: (() => void)[] = [], sounds: string[] = [], finished: unknown[] = [];
   const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: step => frames.push(step), best: () => best,
@@ -24,7 +24,9 @@ describe('« Benny Rampage » screen', () => {
     expect(g.tutorial).not.toBeNull();
     // The calm start first (no advice yet), then the tutorial's advice holds the tip label under the top bar.
     expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(true);
-    step(3500); expect(g.tutorial!.waiting).toBe(false);
+    // (150 m since 1 Dec. 2026: its first step is laid 30 m before the end, some 11.6 s in.)
+    step(11_000); expect(g.tutorial!.waiting).toBe(true); expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(true);
+    step(1000); expect(g.tutorial!.waiting).toBe(false);
     expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(false);
     key('ArrowLeft'); expect(g.lane).toBe(0);
     key('ArrowUp'); expect(sounds).toContain('jump');
