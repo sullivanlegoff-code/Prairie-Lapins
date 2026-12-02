@@ -2928,8 +2928,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     if (countdown) { clearTimeout(countdown); countdown = undefined; } else time.pause();
     running = false; layer.classList.remove('benny-run-chased'); notices();
     const ch = game?.challenge, again = button('Reprendre', resume, 'bennyRunResume'), quit = button('Quitter', quitRun, 'bennyRunQuit'); again.classList.add('benny-run-again'); quit.classList.add('secondary');
-    // What the run has won so far (lot 2.7): « Quitter » keeps it.
-    const won = game ? [plural(game.coins, 'pièce'), ...(game.hearts ? [plural(game.hearts, 'Cœur')] : [])].join(' et ') : '';
+    // What the run has won so far (lot 2.7): « Quitter » keeps it. Nothing said while nothing is won (a pause in the cave's chase).
+    const won = game ? [...(game.coins ? [plural(game.coins, 'pièce')] : []), ...(game.hearts ? [plural(game.hearts, 'Cœur')] : [])].join(' et ') : '';
     showCard(paragraph('Partie en pause', 'benny-run-title'), ...(won ? [paragraph(`Tu as gagné ${won} pendant cette course.`, 'benny-run-rules')] : []),
       ...(ch ? [paragraph(`Défi : ${CHALLENGE_TEXT[ch.kind](ch.goal)} (${ch.count}/${ch.goal})`, 'benny-run-rules')] : []),
       again, quit);
@@ -3013,7 +3013,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
         const g = game; if (!g) return null; const z = g.distance + ahead, before = (x: {z?: number; from?: number}) => (x.z ?? x.from ?? 0) < z - 5;
         g.entities = g.entities.filter(before); g.holes = g.holes.filter(before); g.pits = g.pits.filter(before); g.fords = g.fords.filter(before); g.bridges = g.bridges.filter(before);
         g.moments = g.moments.filter(m => m.to < z - 5); g.guest = null; g.tutorial = null; tips.clear();
-        const end = layRunGuest(g, species, z); g.nextSpawnZ = Math.max(g.nextSpawnZ, end + 12); guestArt.load(g.guest!.atlas); return end;
+        // (The tutorial held the road back, `nextSpawnZ` at Infinity: once it is cut short, the road is laid again past the rabbit.)
+        const end = layRunGuest(g, species, z); g.nextSpawnZ = Number.isFinite(g.nextSpawnZ) ? Math.max(g.nextSpawnZ, end + 12) : end + 12; guestArt.load(g.guest!.atlas); return end;
       },
     };
     const host = window as unknown as {__bennyRun?: BennyRunLab}; host.__bennyRun = lab;
