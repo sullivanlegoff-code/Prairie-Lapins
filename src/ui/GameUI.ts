@@ -1262,7 +1262,12 @@ export class GameUI {
       this.syncArrangement(); this.render(); return;
     }
     if (selection.kind === 'decoration') this.open({kind: 'decoration', id: selection.id});
-    else if (selection.kind === 'building') this.open({kind: 'building', id: selection.id});
+    else if (selection.kind === 'building') {
+      // The Antre du dragon opens straight on Benny waiting in the cave (owner, 2 Dec. 2026); it is moved from the arrangement.
+      const s = this.snapshot.state;
+      if (s && hasBenny(s) && s.buildings.find(b => b.id === selection.id)?.kind === 'lair') { this.close(); this.bennyRun.open(); return; }
+      this.open({kind: 'building', id: selection.id});
+    }
     else if (selection.kind === 'empty') { this.rememberView(); this.history = []; this.view = null; this.syncArrangement(); this.render(); }
   }
   private renderDecorationPlacement(s: GameState): void {

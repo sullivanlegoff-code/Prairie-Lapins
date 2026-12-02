@@ -2919,6 +2919,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   }
   function close(): void {
     if (layer.hidden) return;
+    caveWanted = false; prompt.textContent = 'Touche pour commencer à jouer';
     ending = null; endingShown = null; counting = null; cave = null; caveShown(false); layer.classList.remove('benny-run-in-ending');
     clearTimeout(stopTimer); clearTimeout(countdown); countdown = undefined; clearTimeout(artWait); artWait = undefined;
     running = false; inRun = false; time.resume(); game = null; layer.hidden = true; tips.clear(); words.clear(); layer.classList.remove('benny-run-chased'); notices();
@@ -2988,7 +2989,23 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   function orientation(): void {
     if (layer.hidden) return;
     const wrong = sideways(); turn.hidden = !wrong;
-    if (wrong) pause();
+    if (wrong) pause(); else enterCave();
+  }
+  /** Opening the Antre: the cave as soon as the phone is upright and its pictures are ready (« Chargement… » at the top meanwhile,
+   *  `waitForArt` ms at most), each picture readied once first, as « C'est parti ! » did. */
+  let caveWanted = false;
+  function enterCave(): void {
+    if (!caveWanted || layer.hidden || sideways() || artWait !== undefined) return;
+    measure(); prompt.textContent = 'Chargement…'; hide(prompt, false);
+    const until = clock() + (options.waitForArt ?? 0);
+    const check = () => {
+      artWait = undefined;
+      if (layer.hidden || !caveWanted) return;
+      if (sideways()) return;
+      if ((artReady() && (!floor || floor.ready())) || clock() >= until) { caveWanted = false; prompt.textContent = 'Touche pour commencer à jouer'; warm(); start(); return; }
+      artWait = setTimeout(check, 120);
+    };
+    check();
   }
   window.addEventListener('resize', () => { if (!layer.hidden) { orientation(); measure(); if (game) draw(clock()); } }, {signal: abort.signal});
   window.addEventListener('orientationchange', () => setTimeout(() => { orientation(); measure(); if (game) draw(clock()); }, 200), {signal: abort.signal});
@@ -3033,7 +3050,10 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     element: layer,
     open() {
       layer.hidden = false; window.dispatchEvent(new CustomEvent(FULLSCREEN_ACTIVITY_EVENT, {detail: true})); loadArt(); void document.fonts?.load("40px 'Lilita One'").catch(() => undefined);
-      intro(); orientation(); $<HTMLButtonElement>('[data-benny-run-start]').focus();
+      // Straight into the cave (owner, 2 Dec. 2026: the Antre opens on Benny waiting in the cave, no start card first). Only a
+      // test that starts straight in the run (no cave) still gets the old start card.
+      if (options.opening === false) { intro(); orientation(); $<HTMLButtonElement>('[data-benny-run-start]').focus(); return; }
+      caveWanted = true; card.hidden = true; orientation(); enterCave();
     },
     close, input,
     dispose() { close(); abort.abort(); floor?.destroy(); layer.remove(); },

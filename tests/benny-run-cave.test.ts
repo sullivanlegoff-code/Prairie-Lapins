@@ -112,7 +112,8 @@ describe('the cave on the run’s screen', () => {
       sound: kind => sounds.push(kind), onFinished: summary => { finished.push(summary); }});
     activity.open();
     const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); for (const f of frames.splice(0)) f(); } };
-    const go = () => { document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); };
+    // Opening the Antre goes straight into the cave (owner, 2 Dec. 2026): no start card first.
+    const go = () => { activity.open(); };
     const tap = () => document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
     const layer = document.querySelector<HTMLElement>('.benny-run-activity')!, prompt = document.querySelector<HTMLElement>('[data-benny-run-prompt]')!;
     return {activity, step, go, tap, layer, prompt, sounds, finished, key: (key: string) => document.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}))};
@@ -122,9 +123,8 @@ describe('the cave on the run’s screen', () => {
     .filter(el => !el.closest('[hidden]') && !(layer.classList.contains('benny-run-in-cave') && el.closest('.benny-run-top, .benny-run-quest, .benny-run-tip, .benny-run-pop')))
     .map(el => el.textContent?.trim()).filter(Boolean);
 
-  it('waits in the cave after « C’est parti ! », without a time limit: the rules still, the top bar hidden, one line at the top', () => {
+  it('opens straight in the cave, no start card, and waits there without a time limit: the rules still, the top bar hidden, one line at the top', () => {
     const {activity, step, go, layer, prompt, key} = mount();
-    expect(prompt.hidden).toBe(true);
     go(); step(100);
     const g = activity.game!, at = g.at;
     expect(layer.classList.contains('benny-run-in-cave')).toBe(true);
@@ -209,10 +209,8 @@ describe('the cave on the run’s screen', () => {
     try {
       const {activity, step, go, tap} = mount();
       await settle();
-      expect(asked.some(url => url.endsWith('assets/benny-run/grotte.webp'))).toBe(true);
-      // Not her atlas before the cave.
-      expect(asked.some(url => url.endsWith('benny-frames.webp'))).toBe(false);
       go(); step(50); await settle();
+      expect(asked.some(url => url.endsWith('assets/benny-run/grotte.webp'))).toBe(true);
       const atlasImage = images.find(i => i.src.endsWith('benny-frames.webp'));
       expect(atlasImage).toBeDefined(); expect(fetched).toHaveBeenCalled();
       // Waiting long enough for her to blink, move her nose and play an act or two as in her enclosure.

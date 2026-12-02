@@ -15,7 +15,7 @@ describe('« Benny Rampage » in the laboratory', () => {
     const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: () => 0, best: () => 50, sound: kind => sounds.push(kind)});
     const lab = (window as unknown as {__bennyRun?: Lab}).__bennyRun!;
     expect(lab).toBeDefined(); expect(lab.game()).toBeNull(); expect(lab.power('bubble')).toBe(false);
-    activity.open(); document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); now += 50;
+    activity.open(); now += 50; // Straight into the cave.
     const g = lab.game()!; expect(g).toBe(activity.game);
     expect(lab.power('dash')).toBe(true); expect(g.active?.power).toBe('dash');
     // Its start plays as for a power picked up: its word's sound and the dash's whoosh.
