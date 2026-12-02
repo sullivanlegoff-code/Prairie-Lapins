@@ -7,9 +7,9 @@ import type {SpeciesId} from './species';
  * table only says who comes: adding a rabbit later is one more row, with one of the existing effects.
  *
  * - `camp`: whom it helps, Benny or the Dragon (then it is a trap).
- * - `effect`: `carry` (Volant flies Benny over everything for a while), `bassWave` (Dadi's wave of bass strikes all ahead, then the
- *   coins come to her), `featherDrop` (Phoenix drops fire feathers in one or two lanes), `flameLine` (Feu draws a line of low flames
- *   across the whole road, to jump).
+ * - `effect`: `carry` (Volant flies Benny over everything for a while), `bassWave` (Dadi runs beside her for 15 s, the waves of his
+ *   speaker beating the creatures ahead: 2 Dec. 2026), `featherDrop` (Phoenix drops fire feathers in one or two lanes, three times),
+ *   `flameLine` (Feu draws a line of low flames across the whole road, to jump, three times).
  * - `line`: what it says on arriving, word for word from the owner.
  * - `atlas`: its painted atlas in src/config/bennyRunArt.json.
  * - `weight`: its share of the draw within its camp.

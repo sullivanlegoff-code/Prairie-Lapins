@@ -10,7 +10,7 @@ import {BENNY_FLIGHT, BENNY_FLIGHT_ATLAS} from '../config/bennyFlightArt';
 import {flightBody} from '../display/bennyFlight';
 import {createRunFloor, type RunFloorView} from './bennyRunFloor';
 import {createPowerFx, powerView} from './bennyRunPowerFx';
-import {FEATHER_HIGH, FEATHER_SHARE, FEATHER_WIDE, FLAME_SHARE, FLAME_WIDE, GUEST_BOOM_MS, GUEST_BUBBLE_MS, GUEST_FRAMES, GUEST_WAVE_MS, bennyDrawnHeight, guestPictures, guestSquare, speechBubble} from './bennyRunGuestArt';
+import {FEATHER_HIGH, FEATHER_SHARE, FEATHER_WIDE, FLAME_SHARE, FLAME_WIDE, GUEST_BUBBLE_MS, GUEST_FRAMES, GUEST_WAVE_MS, bennyDrawnHeight, guestPictures, guestSquare, speechBubble} from './bennyRunGuestArt';
 import type {SpeciesId} from '../config/species';
 import {LABORATORY_BUILD} from '../config/runtime';
 import {LEGENDARY_EVOLVED_PARTS} from '../config/legendaryArt';
@@ -165,8 +165,15 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   const endingArt = new EndingArt(import.meta.env.BASE_URL);
   /** Volant and Benny drawn together (his square at his own scale: sdrawn a little smaller, so that both stay under the top bar). */
   const CARRY_SCALE = .85;
-  /** When Dadi turned the music on (clock), and where the rabbit on the road was last drawn (its bubble goes over it). */
-  let boomAt = -1e9, guestSpot: {x: number; y: number} | null = null;
+  /** Where the rabbit on the road was last drawn (its bubble goes over it). */
+  let guestSpot: {x: number; y: number} | null = null;
+  /** Dadi running beside her (2 Dec. 2026): where he is drawn across (m, eased after her lane), his waves of bass under way (clock and
+   *  where across they start), and his leaving at the end (clock, where across, and how far behind he was). */
+  let escortX = 0, waves: {at: number; x: number}[] = [], leaving: {at: number; x: number} | null = null;
+  /** A trap's attacks: where its rabbit was drawn last (m across, m along the road, m up), where it set off from for this attack,
+   *  and for each attack (by when it falls) when it was announced and the side Feu crosses from. */
+  let guestLast: {x: number; z: number; up: number} | null = null, trapFrom: {x: number; z: number; up: number} | null = null;
+  const attacks = new Map<number, {at: number; side: 'left' | 'right'}>();
   const art = Object.fromEntries(PAINTED.map(name => [name, {image: null, ready: false}])) as Record<PaintedName, {image: HTMLImageElement | null; ready: boolean}>;
   // Her flight power with her own wings (owner, 17 Nov.: « les mêmes ailes que dans le jeu original »): the island's rig seen from
   // behind, its wingless back bodies and its two back wings at the shoulders, appearing and folding away as on the island.
@@ -1526,7 +1533,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     let up = e.kind === 'flyer' ? BENNY_RUN.flyerHeight + .5 + Math.sin(g.at / 180 + e.id) * .08 : standHeight(ground, e.up, shape.up ?? 0);
     // The magnet: the coins of the other lanes fly over to Benny in her last metres before them (leaving a gold trail, 30 Nov.).
     let pulled = false;
-    if (e.kind === 'coin' && e.lane !== g.lane && (powerActive(g, 'magnet') || g.at < g.guestMagnetUntil) && ahead < MAGNET_PULL) {
+    if (e.kind === 'coin' && e.lane !== g.lane && powerActive(g, 'magnet') && ahead < MAGNET_PULL) {
       const pull = (1 - Math.max(0, ahead) / MAGNET_PULL) ** 2; x += (laneX(viewLane) - x) * pull; up += .5 * Math.sin(Math.PI * pull); pulled = pull > .02;
     }
     // A rock up under the ceiling (its shadow on the road grows as it shakes loose), then falling fast.
@@ -2288,41 +2295,73 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       if (q.state === 'helped' && q.effect === 'carry') return null;
       const ahead = q.z - g.distance; if (ahead > FAR || ahead < NEAR + 1) return null;
       if (q.species === 'volant') return {x: edge(ahead), ahead, up: 1.3 + Math.sin(g.at / 260) * .15, frame: GUEST_FRAMES.volant.wait[Math.floor(now / 130) % 2], mirror: d > 0, alpha: 1};
-      const boom = q.state === 'helped' && now - boomAt < GUEST_BOOM_MS;
-      return {x: edge(ahead), ahead, up: 0, frame: boom ? GUEST_FRAMES.dadi.boom[0] : GUEST_FRAMES.dadi.wait[Math.floor(now / 520) % 2], mirror: d > 0, alpha: 1};
+      // (Once he has joined her, he is drawn running beside her: see escortDrawn.)
+      if (q.state === 'helped') return null;
+      return {x: edge(ahead), ahead, up: 0, frame: GUEST_FRAMES.dadi.wait[Math.floor(now / 520) % 2], mirror: d > 0, alpha: 1};
     }
-    if (q.arrivedAt === null || q.dropAt === undefined) return null;
-    const t = g.at - q.arrivedAt, T = Math.max(1, q.dropAt - q.arrivedAt), lanesX = (q.lanes ?? [1]).reduce((n, l) => n + laneX(l), 0) / (q.lanes?.length || 1);
+    if (q.announcedAt === undefined || q.dropAt === undefined) return null;
+    // Each attack (2 Dec. 2026: three, announced earlier): from where it was, the rabbit goes to where it strikes.
+    const t = g.at - q.announcedAt, T = Math.max(1, q.dropAt - q.announcedAt), last = (q.attack ?? 1) >= BENNY_RUN.guestAttacks;
+    const lanesX = (q.lanes ?? [1]).reduce((n, l) => n + laneX(l), 0) / (q.lanes?.length || 1);
     if (q.species === 'phoenix') {
-      const fly = GUEST_FRAMES.phoenix.fly[Math.floor(now / 120) % 2];
-      if (t < T) { const k = ease(t / T), z = q.from - 4 + (q.z - q.from + 4) * k; return {x: edge(0) * (1 - k) + lanesX * k, ahead: z - g.distance, up: 6.5 - 1.5 * k, frame: fly, mirror: d < 0, alpha: 1}; }
+      const fly = GUEST_FRAMES.phoenix.fly[Math.floor(now / 120) % 2], from = trapFrom ?? {x: edge(0), z: q.from - 4, up: 6.5};
+      if (t < T) { const k = ease(t / T), z = from.z + (q.z - from.z) * k; return {x: from.x + (lanesX - from.x) * k, ahead: z - g.distance, up: from.up + (5 - from.up) * k, frame: fly, mirror: lanesX < from.x, alpha: 1}; }
+      // Dropped: he turns to her over the road, ahead of her, and after his last attack goes away.
       const hold = Math.max(16, q.z - g.distance);
-      if (t < T + 1500) return {x: lanesX * (1 - ease((t - T) / 1500)), ahead: hold, up: 5, frame: GUEST_FRAMES.phoenix.turn[0], mirror: d > 0, alpha: 1};
+      if (!last || t < T + 1500) return {x: lanesX * (1 - ease((t - T) / 1500)), ahead: hold, up: 5, frame: GUEST_FRAMES.phoenix.turn[0], mirror: d > 0, alpha: 1};
       const u = (t - T - 1500) / 800; if (u >= 1) return null;
       return {x: 0, ahead: hold + 40 * u * u, up: 5 + 6 * u, frame: fly, mirror: false, alpha: 1 - u};
     }
-    // Feu.
+    // Feu: runs along the edge he is on to the line, crosses the road as it lights, then the next attack from the other side.
     const run = GUEST_FRAMES.feu.run[Math.floor(now / 90) % 2], cross = GUEST_FRAMES.feu.cross[Math.floor(now / 90) % 2];
-    if (t < T) { const k = ease(t / T), z = q.from - 5 + (q.z - q.from + 5) * k; return {x: edge(z - g.distance), ahead: z - g.distance, up: 0, frame: run, mirror: d < 0, alpha: 1}; }
+    const s = feuSide(q) === 'left' ? -1 : 1, rim = (ahead: number) => s * (halfAt(g, ahead) + .5), from = trapFrom ?? {x: rim(-5), z: q.from - 5, up: 0};
+    if (t < T) { const k = ease(t / T), z = from.z + (q.z - from.z) * k, ahead = z - g.distance; return {x: from.x + (rim(ahead) - from.x) * Math.min(1, k * 2.5), ahead, up: 0, frame: run, mirror: s < 0, alpha: 1}; }
     const ahead = q.z - g.distance, u = (t - T) / FEU_CROSS_MS; if (u >= 1.4 || ahead < NEAR + 1) return null;
-    return {x: edge(ahead) * (1 - 2 * Math.min(1, u)) - d * Math.max(0, u - 1) * 6, ahead, up: 0, frame: cross, mirror: d > 0, alpha: u > 1 ? 1 - (u - 1) / .4 : 1};
+    return {x: rim(ahead) * (1 - 2 * Math.min(1, u)) - s * Math.max(0, u - 1) * 6, ahead, up: 0, frame: cross, mirror: s > 0, alpha: !last || u <= 1 ? 1 : 1 - (u - 1) / .4};
   }
+  /** The side Feu runs on for his attack under way: his own side first, then the other one after each crossing. */
+  const feuSide = (q: RunGuest): 'left' | 'right' => ((q.attack ?? 1) % 2 === 1) === (q.side === 'left') ? 'left' : 'right';
+  /** Dadi running beside Benny (2 Dec. 2026): in the lane next to hers (or just beside her on a wall), level with her, hopping with
+   *  his speaker held up; each wave of bass, his speaker throbs; at the end he drops back, waving to her. */
+  function escortDrawn(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
+    const d = g.escort, gone = leaving && now - leaving.at < ESCORT_LEAVE_MS ? (now - leaving.at) / ESCORT_LEAVE_MS : -1;
+    if (!d && gone < 0) return;
+    guestArt.load('invite-dadi');
+    const toX = laneX(g.lane <= 0 ? 1 : g.lane >= lanes - 1 ? lanes - 2 : g.lane - 1) + (g.wall ? 0 : 0);
+    escortX += (toX - escortX) * Math.min(1, frameDt * 6);
+    const since = d ? g.at - d.since : 1e9, join = Math.min(1, since / 600);
+    // (Level with her, a little behind: drawn at her size; at the end he drops back.)
+    const ahead = gone >= 0 ? -.4 - 11 * gone * gone : -6 + 5.6 * ease(join), x = gone >= 0 ? leaving!.x : escortX;
+    const hop = gone >= 0 ? 0 : Math.abs(Math.sin(now / 115)) * .35, pulse = waves.length ? Math.max(0, 1 - (now - waves[waves.length - 1].at) / 220) : 0;
+    const p = project(x, ahead, hop), side = guestSquare('invite-dadi', 'dadi', bennyMetres) * p.s * (1 + .06 * pulse);
+    c.fillStyle = 'rgba(40,20,10,.2)'; c.beginPath(); const g0 = project(x, ahead, 0); c.ellipse(g0.x, g0.y, side * .2, Math.max(1, side * .045), 0, 0, Math.PI * 2); c.fill();
+    c.save(); c.globalAlpha = gone > .6 ? 1 - (gone - .6) / .4 : 1;
+    c.translate(p.x, p.y); c.rotate(gone >= 0 ? 0 : Math.sin(now / 115) * .05); c.translate(-p.x, -p.y);
+    guestArt.draw(c, 'invite-dadi', gone >= 0 ? GUEST_FRAMES.dadi.wait[1] : pulse > 0 ? GUEST_FRAMES.dadi.boom[0] : GUEST_FRAMES.dadi.run[Math.floor(now / 230) % 2], p.x, p.y, side, x > laneX(g.lane));
+    c.restore();
+  }
+  const ESCORT_LEAVE_MS = 1400;
   /** The rabbit of the island on the road, where it is (in front of Benny when `front`, else behind her), its atlas loaded the
    *  moment it is laid ahead; Dadi's wave of bass running along the road. */
   function guestDrawn(c: CanvasRenderingContext2D, g: BennyRun, now: number, front: boolean): void {
     const q = g.guest; if (q) guestArt.load(q.atlas);
-    if (!front && now - boomAt < GUEST_WAVE_MS * 1.2) for (const lag of [0, .18]) {
-      const k = (now - boomAt) / GUEST_WAVE_MS - lag; if (k < 0 || k > 1) continue;
-      const ahead = 2 + (BENNY_RUN.guestWaveReach - 2) * k, p = project(0, ahead, 0), side = halfAt(g, ahead) * 2 * (1 + .5 * k) / .56 * p.s;
-      c.save(); c.globalAlpha = (1 - k) * (lag ? .5 : .9); guestArt.draw(c, 'invite-dadi', GUEST_FRAMES.dadi.wave[0], p.x, p.y + side * .2, side); c.restore();
-    }
+    // Dadi's waves of bass: from his speaker, running ahead along the road as far as they strike, growing and fading.
+    if (!front) { waves = waves.filter(w => now - w.at < GUEST_WAVE_MS * 1.3);
+      for (const w of waves) for (const lag of [0, .18]) {
+        const k = (now - w.at) / GUEST_WAVE_MS - lag; if (k < 0 || k > 1) continue;
+        const ahead = (BENNY_RUN.guestWaveReach - 1) * k, p = project(w.x * (1 - k), ahead, 0), side = halfAt(g, ahead) * 2 * (.6 + .9 * k) / .56 * p.s;
+        c.save(); c.globalAlpha = (1 - k) * (lag ? .5 : .9); guestArt.draw(c, 'invite-dadi', GUEST_FRAMES.dadi.wave[0], p.x, p.y + side * .2, side);
+        // (Its ring on the road, glowing, so that the wave reads at a glance.)
+        const r = halfAt(g, ahead) * (.7 + .6 * k) * p.s; c.strokeStyle = lag ? 'rgba(214,190,255,.8)' : 'rgba(255,255,255,.95)'; c.lineWidth = Math.max(2, p.s * (lag ? .12 : .22));
+        c.shadowColor = 'rgba(170,120,255,.9)'; c.shadowBlur = 12; c.beginPath(); c.ellipse(p.x, p.y, r, r * .3, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+      } }
     if (!q) { if (!front) guestSpot = null; return; }
     const at = guestPlace(g, q, now); if (!at) { if (!front) guestSpot = null; return; }
     if ((at.ahead > 0) === front) return;
     const p = project(at.x, at.ahead, at.up), side = guestSide(q, p.s), seen = Math.min(1, (FAR - at.ahead) / 8) * (1 - hazeAt(Math.max(0, at.ahead)));
     if (at.up < .2) { c.fillStyle = `rgba(40,20,10,${(.22 * seen * at.alpha).toFixed(2)})`; c.beginPath(); c.ellipse(p.x, p.y, side * .22, Math.max(1, side * .05), 0, 0, Math.PI * 2); c.fill(); }
     c.save(); c.globalAlpha = seen * at.alpha; const drawn = guestArt.draw(c, q.atlas, at.frame, p.x, p.y, side, at.mirror); c.restore();
-    guestSpot = drawn ? {x: p.x, y: p.y - side * .62} : null;
+    guestSpot = drawn ? {x: p.x, y: p.y - side * .62} : null; guestLast = {x: at.x, z: g.distance + at.ahead, up: at.up};
   }
   /** The line of the rabbit that has just shown, in its bubble over it (2.5 s). */
   function guestBubble(c: CanvasRenderingContext2D, g: BennyRun): void {
@@ -2333,13 +2372,17 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   /** Phoenix's feather and a lane's piece of Feu's flames: before they fall (or light) only their shadow, growing on the lane they
    *  will take; then the feather drops from the sky and burns, planted, and the flames flicker. Never drawn in shapes. */
   function guestTrap(c: CanvasRenderingContext2D, e: RunEntity, x: number, y: number, w: number, at: number): boolean {
-    const s = w / (e.kind === 'feather' ? FEATHER_WIDE : FLAME_WIDE), drop = e.dropAt ?? at, from = game?.guest?.arrivedAt ?? drop - 1500;
+    const s = w / (e.kind === 'feather' ? FEATHER_WIDE : FLAME_WIDE), drop = e.dropAt ?? at, told = attacks.get(drop), from = told?.at ?? drop - 1750;
     const atlas = e.kind === 'feather' ? 'invite-phoenix' : 'invite-feu';
     // (Feu's flames light as he crosses over their lane.)
-    const across = game?.guest?.side === 'right' ? 2.2 - laneX(e.lane) : laneX(e.lane) + 2.2;
+    const across = told?.side === 'right' ? 2.2 - laneX(e.lane) : laneX(e.lane) + 2.2;
     const lit = e.kind === 'feather' ? at >= drop : at >= drop + FEU_CROSS_MS * Math.min(1, Math.max(0, across / 4.4));
     if (!lit) {
       const k = Math.max(0, Math.min(1, 1 - (drop - at) / Math.max(1, drop - from)));
+      // Announced from afar (2 Dec. 2026): a ring of warning light throbbing on the lane it takes, under its growing shadow.
+      const beat = .5 + .5 * Math.sin(at / 110);
+      c.strokeStyle = `rgba(255,${e.kind === 'feather' ? 70 : 120},30,${(.45 + .45 * beat).toFixed(2)})`; c.lineWidth = Math.max(2, w * .05);
+      c.beginPath(); c.ellipse(x, y, w * .48 * (.9 + .1 * beat), Math.max(2, w * .14), 0, 0, Math.PI * 2); c.stroke();
       c.fillStyle = e.kind === 'feather' ? `rgba(40,20,10,${(.12 + .3 * k).toFixed(2)})` : `rgba(255,110,30,${(.15 + .35 * k).toFixed(2)})`;
       c.beginPath(); c.ellipse(x, y, w * (e.kind === 'feather' ? .2 + .25 * k : .45), Math.max(1, w * (e.kind === 'feather' ? .06 + .05 * k : .08)), 0, 0, Math.PI * 2); c.fill(); return true;
     }
@@ -2421,6 +2464,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     else if (!ending) benny(c, g, now);
     if (!over) for (const e of ahead) if (e.z - g.distance <= 0) thing(c, g, e);
     guestDrawn(c, g, now, true);
+    escortDrawn(c, g, now);
     // Fallen into a ford: the splash over her.
     splashesDrawn(c, g, now, true);
     c.globalAlpha = 1;
@@ -2622,10 +2666,16 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       // The island's rabbits (1 Dec. 2026): its line in a bubble as it shows; Volant takes her up, Dadi turns the music on; the
       // feathers fall and the flames light.
       case 'guestArrive': guestArt.load(event.guest.atlas); sound(event.guest.camp === 'benny' ? 'power' : 'whoosh', event.guest.camp === 'benny' ? 1.2 : .8); break;
-      case 'guestHelp': if (event.guest.effect === 'bassWave') { boomAt = clock(); shakeFor('bump'); sound('shock', .7); later(120, () => sound('rumble', .5)); }
+      case 'guestHelp': if (event.guest.effect === 'bassWave') { leaving = null; escortX = laneX(event.guest.side === 'left' ? 0 : lanes - 1); sound('power', 1.2); }
         // Volant takes her up from where she is, as the Envol does (drawn): the camera rises with them, both kept under the top bar.
         else { liftAt = g.at; liftFrom = shownUp; sound('whoosh', 1.1); sound('power', 1.3); } break;
       case 'guestTrap': sound(event.guest.effect === 'flameLine' ? 'sizzle' : 'whoosh', event.guest.effect === 'flameLine' ? 1 : 1.4); break;
+      // Each of a trap's three attacks: told by a sound, the rabbit sets off from where it is to where it strikes.
+      case 'guestAttack': { const q = event.guest; trapFrom = event.attack > 1 ? guestLast : null; if (q.dropAt !== undefined) attacks.set(q.dropAt, {at: q.announcedAt ?? g.at, side: feuSide(q)});
+        if (attacks.size > 12) attacks.delete(attacks.keys().next().value!); sound(q.effect === 'flameLine' ? 'sizzle' : 'whoosh', q.effect === 'flameLine' ? .8 : 1.6); break; }
+      // Dadi's speaker: a wave of bass (a thud, the screen shakes a little when it strikes), and his leaving.
+      case 'guestWave': waves.push({at: clock(), x: escortX}); sound('shock', .7); if (event.struck) { shakeFor('bump'); later(100, () => sound('rumble', .45)); } break;
+      case 'guestLeave': leaving = {at: clock(), x: escortX}; break;
       default: break;
     }
   }
@@ -2821,7 +2871,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     slowLost = 0; slowUntil = 0; lastLoopAt = clock(); settingSince = -1e9; shownSetting = 'grotte'; gate = null;
     runBest = best; beaten = false; milestone = 0; metresBest = options.bestMetres?.() ?? 0; metresBeaten = false; score.classList.remove('benny-run-beaten');
     ending = null; endingShown = null; endingArt.release(); layer.classList.remove('benny-run-in-ending');
-    settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; boomAt = -1e9; guestSpot = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; splashes = []; splashed = -1; fx.reset(); powerFrom = -1e9; liftAt = -1e9; bubbleWas = false; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
+    settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; guestSpot = null; escortX = 0; waves = []; leaving = null; guestLast = null; trapFrom = null; attacks.clear(); cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; splashes = []; splashed = -1; fx.reset(); powerFrom = -1e9; liftAt = -1e9; bubbleWas = false; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
     holesAnnounced = 0; lastHoleSeen = -1; geysersUp.clear(); rocksDown.clear(); ghosts = []; pounces = []; gustAt = null;
     inRun = true; stopped = false;
     // The cave first (owner, 1 Dec. 2026), its one line at the top and the top bar hidden, unless a test starts straight in the run.
