@@ -238,8 +238,12 @@ export const BENNY_RUN = {
    *  `guestGapMs` later plus an exponential draw of mean `guestSpreadMs`, `guestMaxMs` at most in all: about two minutes on average,
    *  never regular (measured: tests/benny-run-guests.test.ts). Laid about 155 m ahead, the first shows some 60 s into the ramp: a
    *  short run sees none (owner: « pas tous les lapins si la course dure pas longtemps »). Each has a stretch of road to itself, at
-   *  least `guestLen` m long (more at a high speed), only coins on it. */
-  guestFirstMs: 52_000, guestGapMs: 50_000, guestSpreadMs: 85_000, guestMaxMs: 210_000, guestLen: 70,
+   *  least `guestLen` m long (more at a high speed), only coins on it.
+   *  50 % more often since 2 Dec. 2026 evening (owner: « je veux que les 4 lapins phoenix, feu, volant et dadi apparaissent 50% plus
+   *  souvent. Je veux qu'ils apparaissent dans n'importe quel ordre pas un ordre défini ou à des endroits définis. »): every wait
+   *  two thirds of what it was (about one every 80 s), and the first one drawn too, `guestFirstMs` plus up to `guestFirstSpreadMs`
+   *  into the ramp, so that it is never at the same place from one run to the next. */
+  guestFirstMs: 15_000, guestFirstSpreadMs: 40_000, guestGapMs: 33_000, guestSpreadMs: 57_000, guestMaxMs: 140_000, guestLen: 70,
   /** Where a helper waits: `guestLead` s of running ahead of where Benny is when it shows, at least `guestMinAhead` m. */
   guestLead: 2.4, guestMinAhead: 30,
   /** Phoenix and Feu attack `guestAttacks` times (owner, 2 Dec. 2026, after his iPhone test: « Phoenix et Flouf doivent faire trois
@@ -579,6 +583,8 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
   layCalmStart(g);
   layWalls(g);
   // The tutorial's first step is laid at the end of the calm start (see followTutorial); the road otherwise waits for its end.
+  // (The first rabbit of the island: drawn, see `guestFirstSpreadMs`.)
+  g.nextGuestAt = now + C.guestFirstMs + guestRandom(g) * C.guestFirstSpreadMs;
   if (g.tutorial) g.nextSpawnZ = Infinity; else spawn(g);
   return g;
 }
@@ -1286,18 +1292,17 @@ function guestDue(g: BennyRun, z: number): boolean {
   if (g.ledges.some(l => over(l.from, l.to)) || g.platforms.some(p => over(p.from, p.to)) || g.gusts.some(w => over(w.z, w.z))) return false;
   return !g.entities.some(e => !['coin', 'wallCoin', 'heart', 'power'].includes(e.kind) && over(e.z, e.z));
 }
-/** Lays a rabbit of the island's stretch from `z` (only coins on it) and draws the next one's time; returns where it ends. The camp is
- *  drawn heads or tails, then a rabbit of that camp by its `weight`, never the one before; a helper waits on a side with an edge. */
+/** Lays a rabbit of the island's stretch from `z` (only coins on it) and draws the next one's time; returns where it ends. Any of
+ *  the four by its `weight` (no order, owner 2 Dec. 2026), only never the one just before; a helper waits on a side with an edge
+ *  (without one there, a trap comes). */
 function layGuest(g: BennyRun, z: number, given?: RunGuestRow): number {
   const from = z; let to = z + guestLength(g);
   layWalls(g, to + C.wallSegment); // (The sides of the whole stretch laid already, to know where an edge is.)
   const sides = guestSides(g, from, to);
   let row = given;
   if (!row) {
-    let camp: RunGuestCamp = guestRandom(g) < .5 ? 'benny' : 'dragon';
-    if (camp === 'benny' && !sides.length) camp = 'dragon';
     const fresh = (r: RunGuestRow) => r.species !== g.lastGuest && (sides.length > 0 || isRunGuestTrap(r.effect));
-    const rows = RUN_GUESTS.filter(r => r.camp === camp && fresh(r)), list = rows.length ? rows : RUN_GUESTS.filter(fresh);
+    const rows = RUN_GUESTS.filter(fresh), list = rows.length ? rows : RUN_GUESTS.filter(r => sides.length > 0 || isRunGuestTrap(r.effect));
     let roll = guestRandom(g) * list.reduce((n, r) => n + r.weight, 0); row = list[list.length - 1];
     for (const r of list) { roll -= r.weight; if (roll < 0) { row = r; break; } }
   }

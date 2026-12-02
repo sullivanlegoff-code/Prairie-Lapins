@@ -84,8 +84,8 @@ describe('Benny Rampage: when the rabbits of the island come', () => {
         expect(inside.length).toBeGreaterThan(0);
         expect(inside.filter(e => !['coin', 'wallCoin', 'heart', 'power'].includes(e.kind))).toEqual([]);
       });
-      // Shown only well into the run (the calm start and the first minute of the ramp behind).
-      for (const s of seen) expect(s.pace).toBeGreaterThanOrEqual(60_000);
+      // Shown only into the run (the calm start and at least `guestFirstMs` of the ramp behind).
+      for (const s of seen) expect(s.pace).toBeGreaterThanOrEqual(C.guestFirstMs);
     }
     expect(checked).toBeGreaterThan(20);
   }, 300_000);
@@ -94,7 +94,7 @@ describe('Benny Rampage: when the rabbits of the island come', () => {
     const {g, seen} = untouchable(77, 180_000, undefined, true);
     expect(g.tutorial).not.toBeNull(); expect(seen).toEqual([]); expect(g.guest).toBeNull();
   }, 120_000);
-  it('comes about every two minutes, never regular, never the same rabbit twice running', () => {
+  it('comes about every 80 s (50 % more often than every two minutes), never regular, never the same rabbit twice running', () => {
     const gaps: number[] = []; let none = 0, total = 0;
     const firsts: number[] = [];
     for (const seed of SEEDS) {
@@ -105,12 +105,27 @@ describe('Benny Rampage: when the rabbits of the island come', () => {
     const mean = gaps.reduce((n, x) => n + x, 0) / gaps.length / 1000;
     const spread = Math.sqrt(gaps.reduce((n, x) => n + (x / 1000 - mean) ** 2, 0) / gaps.length);
     console.log(`Lapins de l'île, ${SEEDS.length} courses de 6 min sans coup : ${total} apparitions, intervalle moyen ${mean.toFixed(1)} s (écart type ${spread.toFixed(1)} s, de ${Math.min(...gaps) / 1000} à ${Math.max(...gaps) / 1000} s), premier à ${Math.min(...firsts) / 1000} s de rythme au plus tôt, ${none} course(s) sans lapin`);
-    expect(mean).toBeGreaterThanOrEqual(100); expect(mean).toBeLessThanOrEqual(140);
+    expect(mean).toBeGreaterThanOrEqual(65); expect(mean).toBeLessThanOrEqual(95);
     // Not a clock: the gaps spread widely.
     expect(spread).toBeGreaterThan(20);
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(C.guestGapMs);
+    // (Measured from when each shows, laid some way ahead: a second short at most.)
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(C.guestGapMs - 1000);
+    // No set place for the first one (owner, 2 Dec. 2026: « pas un ordre défini ou à des endroits définis »): it shows from 15 s to
+    // a minute into the pace, spread out.
+    expect(Math.max(...firsts) - Math.min(...firsts)).toBeGreaterThan(25_000);
   }, 600_000);
-  it('with the automatic player: none in a run of less than 60 s of pace, never the same twice running', () => {
+  it('comes in any order: each of the four can come first, and each can follow each of the others', () => {
+    const first = new Set<string>(), pairs = new Set<string>();
+    for (const seed of SEEDS) {
+      const {seen} = untouchable(seed, 360_000);
+      if (seen.length) first.add(seen[0].species);
+      for (let i = 1; i < seen.length; i++) pairs.add(`${seen[i - 1].species}>${seen[i].species}`);
+    }
+    expect([...first].sort()).toEqual(['dadi', 'feu', 'phoenix', 'volant']);
+    // (12 orders of two: any of the four, then any of the three others.)
+    expect(pairs.size).toBe(12);
+  }, 600_000);
+  it('with the automatic player: none in a run of less than 15 s of pace, never the same twice running', () => {
     let short = 0, guests = 0, helped = 0, missed = 0, withGuest = 0;
     const kinds: Record<string, number> = {};
     for (const seed of SEEDS) {
@@ -118,12 +133,11 @@ describe('Benny Rampage: when the rabbits of the island come', () => {
       guests += r.guests.length; if (r.guests.length) withGuest++;
       for (const q of r.guests) { kinds[q.species] = (kinds[q.species] ?? 0) + 1; if (q.state === 'helped') helped++; if (q.state === 'missed') missed++; }
       for (let i = 1; i < r.guests.length; i++) expect(r.guests[i].species).not.toBe(r.guests[i - 1].species);
-      // A rabbit shows at least 60 s into the pace (which starts after the calm start): a run of less than 60 s of pace sees none.
-      if (r.pace < 60_000) { short++; expect(r.guests).toEqual([]); }
-      // (Within half a second since 2 Dec. 2026: with the wider gaps between patterns, one shows 25 ms short of 60 s.)
-      for (const q of r.guests) expect(q.pace).toBeGreaterThanOrEqual(59_500);
+      // A rabbit shows at least `guestFirstMs` into the pace (which starts after the calm start): a shorter run sees none.
+      if (r.pace < C.guestFirstMs) { short++; expect(r.guests).toEqual([]); }
+      for (const q of r.guests) expect(q.pace).toBeGreaterThanOrEqual(C.guestFirstMs - 500);
     }
-    console.log(`Joueur automatique, ${SEEDS.length} courses (6 min au plus) : ${guests} lapins dans ${withGuest} courses, ${short} courses de moins de 60 s de rythme, aides prises ${helped}, manquées ${missed}, par lapin ${JSON.stringify(kinds)}`);
+    console.log(`Joueur automatique, ${SEEDS.length} courses (6 min au plus) : ${guests} lapins dans ${withGuest} courses, ${short} courses de moins de 15 s de rythme, aides prises ${helped}, manquées ${missed}, par lapin ${JSON.stringify(kinds)}`);
     expect(short).toBeGreaterThan(0);
   }, 600_000);
 });

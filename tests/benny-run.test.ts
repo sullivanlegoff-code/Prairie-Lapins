@@ -963,7 +963,8 @@ describe('big moments and spacing (16 Nov.)', () => {
       expect(moments[0].kind).toBe('coinRain'); expect(moments[0].at).toBeGreaterThanOrEqual(C.momentFirstMs);
       for (let i = 1; i < moments.length; i++) {
         const gap = moments[i].at - moments[i - 1].at;
-        expect(gap).toBeGreaterThanOrEqual(C.momentMs[0] - 200); expect(gap).toBeLessThan(C.momentMs[1] + 15_000);
+        // (A moment due waits for a rabbit of the island's stretch to end: they come 50 % more often since 2 Dec. 2026.)
+        expect(gap).toBeGreaterThanOrEqual(C.momentMs[0] - 200); expect(gap).toBeLessThan(C.momentMs[1] + 20_000);
         expect(moments[i].kind).not.toBe(moments[i - 1].kind);
       }
     }
