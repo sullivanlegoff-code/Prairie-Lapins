@@ -278,6 +278,9 @@ export const OBSTACLE_HIGH = {barrier: .85, beamUnder: 1.1, beamLog: .6, beamRoo
 export const RUIN_ARCH_HIGH = 2.7, RUIN_TOP = .97, WATER_TILE = 3, WATER_FLOW = .45, BANK_DEEP = 1.3, DECK_M = 3.6, DECK_BEHIND = 2.5, DECK_FALL_MS = 520;
 /** The hay bale rolling: its four pictures go round once every `BALE_TURN_M` m it rolls, and it bounces once every `BALE_HOP_M` m. */
 export const BALE_TURN_M = 2.2, BALE_HOP_M = 1.1;
+/** The hay bale is drawn this much bigger than a ball of fire or of snow (owner, 2 Dec. 2026: « un peu trop petits [...] Il faut les
+ *  agrandir mais que ce soit toujours possible de passer au-dessus »; the rules keep any jump over it, tests/benny-run-fair.test.ts). */
+export const BALE_GROW = 1.3;
 /** The bridge's post (painted with the deck, at its scale): its width as a share of the deck's, measured on the sheet (103 / 260 px). */
 export const POST_SHARE = .4;
 /** How far ahead (m) a row of pillars across the whole road starts lighting up the wall to run on beside it. */

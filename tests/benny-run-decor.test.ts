@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {advanceBennyRun, BENNY_RUN as C, DECOR_MOMENTS, holeAt, inAir, layRunMoment, RUN_MOMENTS, runInput, runnableAt, startBennyRun, takeRunEvents, waterAt,
+import {advanceBennyRun, BENNY_RUN as C, DECOR_MOMENTS, hiddenAfter, holeAt, inAir, layRunMoment, RUN_MOMENTS, runInput, runnableAt, startBennyRun, takeRunEvents, waterAt,
   type BennyRun, type DecorMoment, type RunEntity, type RunKind} from '../src/simulation/bennyRun';
 import {itAll} from './cases';
 
@@ -185,11 +185,11 @@ describe('the five big moments of decor', () => {
     expect(things.filter(e => e.kind === 'barrier')).toHaveLength(1);
     expect(things.filter(e => e.kind === 'fireball').every(e => e.bale)).toBe(true);
   });
-  it('the river: three fords, the stones in another lane each time, the last with water to jump, a pot on each islet', () => {
+  it('the river: three fords, the stones in another lane each time, solid all across (no more water to jump, 2 Dec. 2026), a pot on each islet', () => {
     const {g, things} = laid('river', 5);
     expect(g.fords).toHaveLength(3);
     expect(new Set(g.fords.map(f => f.stones[0])).size).toBe(3);
-    expect(g.fords.map(f => !!f.jump)).toEqual([false, false, true]);
+    expect(g.fords.map(f => !!f.jump)).toEqual([false, false, false]);
     expect(things.filter(e => e.kind === 'pot')).toHaveLength(2);
   });
   it('the ruins: falling stones, rows of pillars with the way through moving over, a row of three past a ruined wall, a low arch', () => {
@@ -205,11 +205,13 @@ describe('the five big moments of decor', () => {
     expect(g.pits.length).toBeGreaterThanOrEqual(5); expect(g.pits.every(p => !p.open)).toBe(true);
     expect(g.holes).toHaveLength(2);
   });
-  it('the steeplechase: fences and logs across the road, closer and closer, then a fence and a short hole', () => {
+  it('the steeplechase: fences and logs across the road, closer and closer (past a log, never closer than the room to see what comes), then a fence and a short hole', () => {
     const {g, things} = laid('steeple', 2, C.speedMax);
     const rows = [...new Set(things.filter(e => e.kind === 'barrier' || e.kind === 'beam').map(e => e.z))].sort((a, b) => a - b);
     expect(rows).toHaveLength(5);
-    const gaps = rows.slice(1).map((r, i) => r - rows[i]); for (let i = 1; i < gaps.length; i++) expect(gaps[i]).toBeLessThanOrEqual(gaps[i - 1]);
+    const gaps = rows.slice(1).map((r, i) => r - rows[i]);
+    // (Since 2 Dec. 2026, past each log, at least `hiddenMs` of running: nothing hidden behind its gable.)
+    expect(gaps[2]).toBeLessThanOrEqual(gaps[0]); for (const i of [1, 3]) expect(gaps[i]).toBeGreaterThanOrEqual(hiddenAfter(C.speedMax) - 1e-9);
     expect(g.holes).toHaveLength(1); expect(g.holes[0].from).toBeGreaterThan(rows[4]);
   });
 });

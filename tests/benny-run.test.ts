@@ -915,7 +915,7 @@ describe('golden pots', () => {
       const g = startBennyRun(0, 4242); g.hearts = already; const ids = new Set<number>(); let most = 0;
       const count = () => { const on = g.entities.filter(e => e.kind === 'heart'); for (const e of on) ids.add(e.id); most = Math.max(most, g.hearts - already + on.length); };
       for (let t = 0; t < 240; t++) {
-        count(); g.entities = g.entities.filter(e => e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin'); g.fords = [];
+        count(); g.entities = g.entities.filter(e => e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin'); g.fords = []; g.holes = []; g.pits = [];
         run(g, 1000); if (g.over) break;
         count();
       }

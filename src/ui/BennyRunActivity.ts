@@ -32,7 +32,7 @@ import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, 
   POWER_NAMES, SWIPE, SLOW_RATE, CATCH_UP_MS, HIT_STOP, plural, BENNY_AT, BENNY_SIZE, BLADES, CAMERA_BACK, CAM_LANE, CLIFF_DEPTH, CLIFF_TILE,
   COIN_FLIGHT, COIN_FLIGHTS, FAR, FLICK, FLOOR_RATIO, FOG_RGB, FOG_TO, GAP_SHADE, GATE_FLASH, HIT_STOP_GAP, HOLE_DARK, HOLE_RGB, HOP_CARRY,
   LANE_WIDTH, LUNGE_FROM, MEADOW_GREEN, MEADOW_TILE, NEAR, PROP_EVERY, SHAKES, STREAK_MS, TALLY_GAP, TALLY_MS, TURN_SPEED, VERGE, WALL_HEIGHT,
-  WALL_STRIDE_M, WALL_TILT_PAINTED, WING_CHANGE_MS, OBSTACLE_HIGH, RUIN_ARCH_HIGH, RUIN_TOP, WATER_TILE, WATER_FLOW, BANK_DEEP, DECK_M, DECK_BEHIND, DECK_FALL_MS, POST_SHARE, BALE_TURN_M, BALE_HOP_M, WALL_CUE_FROM, WALL_ROW_TIP, fullPillarRow, stairCuts, standHeight, takeOffHeight,
+  WALL_STRIDE_M, WALL_TILT_PAINTED, WING_CHANGE_MS, OBSTACLE_HIGH, RUIN_ARCH_HIGH, RUIN_TOP, WATER_TILE, WATER_FLOW, BANK_DEEP, DECK_M, DECK_BEHIND, DECK_FALL_MS, POST_SHARE, BALE_TURN_M, BALE_HOP_M, BALE_GROW, WALL_CUE_FROM, WALL_ROW_TIP, fullPillarRow, stairCuts, standHeight, takeOffHeight,
   RUIN_WALL, type PaintedName, type MeadowSheet, type DecorName, type StripLevel, type StripPicture, type HintKind, type RunSound} from './bennyRunLook';
 export {BENNY_RUN_DECOR, decorLoaded, decorTiled, stripsPrepared, FOG_FROM, FOG_TO, FOG_RGB, hazeAt, type RunSound} from './bennyRunLook';
 /** What a run won, said on the end card: pattes (its coins paid, none once the day's rewarded runs are used), Hearts, the
@@ -1270,6 +1270,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   /** A hay bale rolling down towards Benny (owner, 30 Nov. 2026: « Il faut bien les animer »): its four pictures turning with the metres
    *  it rolls, a little bounce on each turn, a puff of dust and straws thrown up behind it; standing still before it starts to roll. */
   function hayBale(c: CanvasRenderingContext2D, e: RunEntity, x: number, y: number, w: number, h: number, at: number): boolean {
+    w *= BALE_GROW; h *= BALE_GROW; // (Bigger than a ball, 2 Dec. 2026.)
     const rolling = !!e.rolling, hop = rolling ? Math.abs(Math.sin(e.z * Math.PI / BALE_HOP_M)) * h * .12 : 0;
     if (!art.foin.ready) { c.fillStyle = '#e8b93c'; c.beginPath(); c.ellipse(x, y - h / 2 - hop, w / 2, h / 2, 0, 0, Math.PI * 2); c.fill(); return true; }
     // The dust behind it (two puffs going back up the road and fading, drawn before it: it rolls out of them).

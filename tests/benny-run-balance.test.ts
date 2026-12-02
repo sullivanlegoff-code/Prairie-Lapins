@@ -53,15 +53,17 @@ describe('Benny Rampage: what deals the bumps', () => {
 });
 
 /**
- * The measure: the bot over fixed seeds (40, or `RAMPAGE_MESURE` of them), the report printed (docs/rampage-decor-mesures.md keeps
- * them). The owner's aims of 30 Nov. 2026 are checked on the 40 seeds, with some margin (the 200 of the measure are in the doc):
- * runs lost to the decor (at least 60 % on 200 seeds), as many creatures per kilometre as before (13, ±5 % on 200), the empty road
- * at least halved (72 % before), the runs not more than a quarter shorter (75.9 s before).
+ * The measure: the bot over fixed seeds (200 since 2 Dec. 2026, were 40: their median swung by a fifth either way; or
+ * `RAMPAGE_MESURE` of them), the report printed (docs/rampage-decor-mesures.md keeps them). The owner's aims of 2 Dec. 2026, after his
+ * test on the iPhone (« le jeu est un peu trop dur. Il faut mettre un peu moins d'obstacles »), checked on the 200 seeds (the rules
+ * and the bot are seeded: the same figures each time): 15 to 22 % fewer obstacles and creatures per kilometre than at e7564f2, not
+ * more creatures, the decor still ending most runs (55 % at least), the empty road kept at 45 % at most (37 % before: the room left
+ * past the logs and around the fords is empty road too), the runs longer (the median at least 5 % longer than 64.8 s).
  */
-const BEFORE = {foesPerKm: 13, emptyShare: .72, medianSeconds: 75.9};
+const BEFORE = {foesPerKm: 13.3, decorPerKm: 40.4, emptyShare: .37, medianSeconds: 64.8};
 describe('Benny Rampage: balance measure', () => {
   // (Read through `globalThis`: the project's types leave out Node's.)
-  const count = Number((globalThis as {process?: {env: Record<string, string | undefined>}}).process?.env.RAMPAGE_MESURE) || 40;
+  const count = Number((globalThis as {process?: {env: Record<string, string | undefined>}}).process?.env.RAMPAGE_MESURE) || 200;
   it(`plays ${count} runs and reports what ends them`, () => {
     const seeds = Array.from({length: count}, (_, i) => 1000 + i * 7919);
     const {results, ...report} = balanceReport(seeds);
@@ -82,13 +84,15 @@ describe('Benny Rampage: balance measure', () => {
     }
     expect(report.decorShare).toBeGreaterThanOrEqual(0); expect(report.decorShare).toBeLessThanOrEqual(1);
     expect(report.emptyShare).toBeGreaterThanOrEqual(0); expect(report.emptyShare).toBeLessThanOrEqual(1);
-    // The aims (owner, 30 Nov. 2026: « Mettre autant de créatures mais mettre de vrais moments avec uniquement du décor »).
-    // (.5 since 1 Dec. 2026, was .55: the 150 m chase out of the cave shifts the run's draws, and these 40 seeds now give .53. The
-    //  share itself did not move: .57 on average over 3 × 200 seeds, before (calm start of 55 m: .61, .52, .59) as after (.51, .57,
-    //  .62); 40 seeds swing by ±.08.)
-    expect(report.decorShare).toBeGreaterThanOrEqual(.5);
-    expect(Math.abs(report.foesPerKm / BEFORE.foesPerKm - 1)).toBeLessThanOrEqual(.08);
-    expect(report.emptyShare).toBeLessThanOrEqual(BEFORE.emptyShare / 2 + .04);
-    expect(report.medianSeconds).toBeGreaterThanOrEqual(BEFORE.medianSeconds * .75 * .92);
+    // The aims (owner, 2 Dec. 2026: « Il faut mettre un peu moins d'obstacles »), on the 200 seeds; a shorter measure only reports.
+    // (Until 2 Dec. 2026, on 40 seeds: as many creatures per kilometre as on 30 Nov. (13 ± 8 %), the empty road at most 40 %, the
+    //  decor at least half of the runs lost, the median at least 52 s.)
+    if (count < 200) return;
+    const fewer = 1 - (report.foesPerKm + report.decorPerKm) / (BEFORE.foesPerKm + BEFORE.decorPerKm);
+    expect(fewer).toBeGreaterThanOrEqual(.15); expect(fewer).toBeLessThanOrEqual(.22);
+    expect(report.foesPerKm).toBeLessThanOrEqual(BEFORE.foesPerKm);
+    expect(report.decorShare).toBeGreaterThanOrEqual(.55);
+    expect(report.emptyShare).toBeLessThanOrEqual(.45);
+    expect(report.medianSeconds).toBeGreaterThanOrEqual(BEFORE.medianSeconds * 1.05);
   }, 600_000);
 });

@@ -117,8 +117,9 @@ export const BENNY_RUN = {
   /** Things are laid out to `spawnAhead` m ahead (past the 90 m drawn, by a wall segment and the 25 m a pattern may make runnable before
    *  it: a wall never changes once in sight), the first `firstAt` m past the calm start (see `calmLen`), then every `gapStart` m down
    *  to `gapMin` m (13 and 8.5 since 30 Nov. 2026, were 16 and 10: the meadow's traps fill the empty road while as many creatures
-   *  come per kilometre as before, measured in docs/rampage-decor-mesures.md). */
-  spawnAhead: 155, firstAt: 8, gapStart: 13, gapMin: 8.5,
+   *  come per kilometre as before; 16.5 and 11 since 2 Dec. 2026, owner: « le jeu est un peu trop dur. Il faut mettre un peu moins
+   *  d'obstacles »: about a sixth fewer obstacles and creatures per kilometre, measured in docs/rampage-decor-mesures.md). */
+  spawnAhead: 155, firstAt: 8, gapStart: 16.5, gapMin: 11,
   /** The calm start, the Dragon's chase out of her cave (owner, 30 Nov. 2026: « Benny cours une dizaine de mètres sans ennemi pour
    *  que le joueur rentre dans la course. Il y a juste quelques pièces et des murs sur lesquels courir. Ensuite le jeu commence. »;
    *  1 Dec.: « On voit plutôt le dragon nous pourchasser pendant 150 mètres. »): the first `calmLen` m have no pattern at all, nothing
@@ -167,11 +168,25 @@ export const BENNY_RUN = {
   gustWarn: 18,
   /** On the lava bridge (fireballs) and the mountain path (snowballs), balls roll towards Benny at `fireSpeed` m/s once she is `fireFrom` m away: jump them or step aside. */
   fireSpeed: 7, fireFrom: 45,
+  /** A hay bale starts rolling farther (owner, 2 Dec. 2026: « Ils doivent se lancer depuis plus loin que maintenant »; it was
+   *  `fireFrom`, 45 m): at 65 m it is out of the fog (clear by about 60 m, src/ui/bennyRunLook.ts) and seen coming down. */
+  baleFrom: 65,
   /** Mine carts in the cave roll slower (they cannot be jumped). */
   cartSpeed: 4,
   /** A long tunnel of logs: beams every `burrowStep` m; a roll under one goes on while another is within `burrowKeep` m
    * (one roll for the whole tunnel, a long slide). */
   burrowStep: 2.5, burrowKeep: 3,
+  /** Logs (beams) less than `tunnelStep` m after another one make one tunnel, passed in one roll (see `hiddenMs`). */
+  tunnelStep: 5,
+  /** Nothing hidden behind a barrier to roll under (owner, 2 Dec. 2026: « trop d'obstacles qui sont invisibles car cachés par la
+   *  barrière où il faut faire une roulade en dessous. En particulier les trous et les pierres qui tombent »). The log's gable is drawn
+   *  4.3 m tall (OBSTACLE_HIGH.beamRoof × GROW.beam), the ruins' low arch 3.2 m, and the camera sits about 7.4 m up, 12 m behind Benny
+   *  (an iPhone upright): a gable `a` m ahead hides the flat road up to (a + 12) × 1.4 m past it, so a thing `x` m past it comes into
+   *  sight when Benny is about 1.7 x − 12 m from it. Past every log or arch (the last of a tunnel), nothing that can bump Benny or make
+   *  her fall (gap, pit, falling stone, bale, ford, pillar, fence, log, creature; in every lane, the gables standing across the road)
+   *  for `hiddenMs` of running at the speed she will have there, `hiddenMin` m at least: about 1 s to see it and react, whatever the
+   *  speed (15 m and 1 s of running keep 1.7 x − 12 over 1 s of running from 11 to 30 m/s). Coins and pots stay. */
+  hiddenMs: 1000, hiddenMin: 15,
   /** A run never pays points: this only bounds what a run can count. */
   maxScore: 9_999_999,
   /** The coins of a run are pattes (`pattesPerCoin` each), at most `maxPattes` a run, for the first `rewardedRunsPerCycle` runs of
@@ -179,8 +194,9 @@ export const BENNY_RUN = {
   pattesPerCoin: 1, maxPattes: 150, rewardedRunsPerCycle: 3,
   /** Hearts on the road, now and then (owner, 12 November 2026: « de temps en temps on peut récolter des cœurs »): one pattern in
    * `heartEvery` may bring one, after `heartFrom` m. Measured: about 5 on the road in five minutes, so a good run of about five
-   * minutes gives about 4. A run keeps at most `maxHeartsPerRun`; a day pays at most `heartsPerCycle` (owner: 20 a day). */
-  heartFrom: 400, heartEvery: 40, maxHeartsPerRun: 8, heartsPerCycle: 20,
+   * minutes gives about 4. A run keeps at most `maxHeartsPerRun`; a day pays at most `heartsPerCycle` (owner: 20 a day). (34 since 2 Dec.
+   * 2026, was 40: fewer patterns per kilometre, as many Hearts as before, 3.3 on the road in five minutes against 3.5 over 150 roads.) */
+  heartFrom: 400, heartEvery: 34, maxHeartsPerRun: 8, heartsPerCycle: 20,
   /** The most coins a run can count (bounds what a save can claim). */
   maxCoins: 5000,
   /** Big moments (16 Nov., after Blade of Brim: « des grands moments réguliers »): a marked sequence of the existing rules every
@@ -190,14 +206,25 @@ export const BENNY_RUN = {
    *  creuser à fond cette piste »): two in three, the others among the older ones. */
   momentDecorShare: 2 / 3,
   /** A ford (owner, 30 Nov. 2026): a river across the whole road, flat stones in one or two lanes. Its water is this long (m): always
-   *  jumped from the bank or a stone, even at the start speed (11 m/s × 0.65 s = 7.2 m of jump), the stones the usual way across. In
-   *  the river's last ford, a stretch of water between two stones (`fordJump` m) is jumped in the stones' lane too. */
+   *  jumped from the bank or a stone, even at the start speed (11 m/s × 0.65 s = 7.2 m of jump), the stones the usual way across. Until
+   *  2 Dec. 2026, in the river's last ford, a stretch of water between two stones (`fordJump` m) was jumped in the stones' lane too. */
   fordLen: [4, 5.5], fordJump: [2, 2.5],
+  /** Room around a ford (owner, 2 Dec. 2026: « L'eau de plus ne doit pas être trop collée à d'autres obstacles car ça demande trop de
+   *  réflexes »): nothing that can bump Benny or make her fall within `fordClearMs` of running (at the speed she will have there),
+   *  `fordClearMin` m at least, before its water and after it. And always a lane of stones solid from one bank to the other (« il faut
+   *  toujours au moins un passage solide »): no more stretch of water to jump between two stones (`fordJump`, the river's last ford
+   *  until then), which cut its only lane of stones. */
+  fordClearMs: 1000, fordClearMin: 12,
   /** Holes in a plank bridge where planks are missing (m): a short jump. */
   plankHole: [2.5, 3.5],
   /** How often a breather of coins (`coins`, `breather`) in the meadow also carries a trap of decor (owner, 30 Nov. 2026: « Pour
    *  l'instant il y a trop de moments sans rien »): always, measured (docs/rampage-decor-mesures.md). */
   trapChance: 1,
+  /** How often a row of ruined pillars (`ruinRow`) is followed by a stone of the ruins falling (owner, 2 Dec. 2026: « Il faut mettre un
+   *  peu moins d'obstacles »; it was always). */
+  ruinStone: .5,
+  /** The share of creatures (the others pots) lined up behind the pot of a row of skittles (`skittles`): .6 until 2 Dec. 2026. */
+  skittleFoe: .45,
   /** Two things on the ground in one lane (pots, chests, creatures) stand at least `laneGap` m apart, so that they never pile up on the
    *  screen (16 Nov., the audit's stacked chests). */
   laneGap: 8,
@@ -277,7 +304,8 @@ export interface RunEntity {id: number; kind: RunKind; lane: number; z: number; 
 export interface WallSegment {side: Side; from: number; to: number; runnable: boolean; void?: boolean; ruin?: boolean}
 /** A ford (owner, 30 Nov. 2026): the road stops at a river across its whole width, from `from` to `to` (m), with flat stones in the
  *  `stones` lanes only (one or two, never none nor all); elsewhere the water, a fall like one into a gap. `jump`: a stretch of water
- *  between two stones, in the stones' lanes too (the river's last ford), to jump. */
+ *  between two stones, in the stones' lanes too, to jump (the river's last ford had one until 2 Dec. 2026: no more laid, see
+ *  `fordClearMs`; the rules and the drawing still know it). */
 export interface Ford {from: number; to: number; stones: number[]; jump?: {from: number; to: number}}
 export type WallLook = 'wall' | 'fence';
 export const wallLook = (w: WallSegment): WallLook => w.runnable ? 'wall' : 'fence';
@@ -663,11 +691,13 @@ export type RunPattern = 'midWall' | 'choice' | 'weave' | 'voidArc' | 'void' | '
 // ruined pillars) and the crumbling slabs more; among the creatures, rows behind a pot (`skittles`) and flying monsters more, the
 // zigzag rows (`gauntlet`) less, for as many creatures per kilometre as before. Measured with the automatic player, see
 // docs/rampage-decor-mesures.md.)
+// (2 Dec. 2026, owner: « Il faut mettre un peu moins d'obstacles »: fewer rows of skittles (and fewer creatures in them, `skittleFoe`),
+// fords and rows of ruined pillars, fewer pot slaloms and pots (stretches without an obstacle); with the wider gaps between patterns.)
 const PATTERNS: Record<RunPattern, [number, number]> = {
-  coins: [1.2, .6], midWall: [4, 4], weave: [0, 1], choice: [.3, 1.4], voidArc: [3, 3], stairs: [.3, .6], void: [.3, 1.2], arc: [2, 2], slalom: [1.5, 1.5], pots: [1, .5], gauntlet: [.6, 1.2], pair: [1.3, 3.3], tunnel: [1, 2], barriers: [1, 2],
-  pillars: [1.5, 2.5], spring: [.5, 1.2], wall: [0, 2], flyers: [0, 4], breather: [1, .5], hole: [0, 2.2], skittles: [6.5, 8], wide: [0, 1.8], platform: [.4, 1.4], crumble: [3, 4], rockfall: [1.5, 2.5], geysers: [1.2, 2], gust: [1.2, 1.8], burrow: [.2, .8], wallTrail: [.8, 1.4], fireballs: [.6, 1.6], carts: [.4, 1],
+  coins: [1.2, .6], midWall: [4, 4], weave: [0, 1], choice: [.3, 1.4], voidArc: [3, 3], stairs: [.3, .6], void: [.3, 1.2], arc: [2, 2], slalom: [1, 1], pots: [.6, .3], gauntlet: [.6, 1.2], pair: [1.3, 3.3], tunnel: [1, 2], barriers: [1, 2],
+  pillars: [1.5, 2.5], spring: [.5, 1.2], wall: [0, 2], flyers: [0, 4], breather: [1, .5], hole: [0, 2.2], skittles: [5, 6.5], wide: [0, 1.8], platform: [.4, 1.4], crumble: [3, 4], rockfall: [1.5, 2.5], geysers: [1.2, 2], gust: [1.2, 1.8], burrow: [.2, .8], wallTrail: [.8, 1.4], fireballs: [.6, 1.6], carts: [.4, 1],
   // The meadow's own traps (30 Nov. 2026): hay bales rolling down, a ford, a row of ruined pillars with a falling stone.
-  bales: [2, 2.5], ford: [9, 10], ruinRow: [6.5, 7.5],
+  bales: [2, 2.5], ford: [7, 8], ruinRow: [5.5, 6.5],
 };
 /** A side with no wall all along the next stretch (where the coins can go out over the void). */
 const openSide = (g: BennyRun, z: number) => (['left', 'right'] as const).find(s => [-2, 4, 10, 16].every(k => g.walls.some(w => w.side === s && w.void && z + k >= w.from && z + k < w.to)));
@@ -684,23 +714,60 @@ function choosePattern(g: BennyRun, z: number): RunPattern {
   for (const p of list) { roll -= weight(p); if (roll < 0) return p; }
   return list[list.length - 1];
 }
-/** How far a thing rolling at `speed` towards Benny comes from where it starts rolling until she meets it. */
-const rollLead = (g: BennyRun, speed: number) => C.fireFrom * speed / (g.speed + speed);
+/** How far a thing rolling at `speed` towards Benny (from `from` m away) comes from where it starts rolling until she meets it, at
+ *  `runSpeed` (hers now, by default). */
+const rollLead = (g: BennyRun, speed: number, from: number = C.fireFrom, runSpeed = g.speed) => from * speed / (runSpeed + speed);
+/** The base speed (m/s) at the time `at` (ms), by the ramp and the overtime (as `tick` works it out, without a stumble or a Ruée). */
+const baseSpeedAt = (g: BennyRun, at: number) => {
+  const d = Math.min(1, Math.max(0, at - g.paceFrom) / C.speedRampMs), over = Math.min(C.overtimeMax, Math.max(0, at - g.paceFrom - C.speedRampMs) / C.overtimeMs);
+  return C.speedStart + (C.speedMax - C.speedStart) * (1 - (1 - d) ** C.speedEase) + C.overtimeSpeed * over;
+};
+/** The speed Benny will have at most when she reaches `z` (m), for the room left around the logs and the fords (2 Dec. 2026): as if
+ *  she ran there at her present speed (faster, she gets there sooner and slower), never less than now. */
+export const speedAhead = (g: BennyRun, z: number) => Math.max(g.speed, baseSpeedAt(g, g.at + 1000 * Math.max(0, z - g.distance) / Math.max(1, g.speed)));
+/** The room (m) past a log or an arch to roll under with nothing that can bump Benny there, at `speed` (see `hiddenMs`). */
+export const hiddenAfter = (speed: number) => Math.max(C.hiddenMin, speed * C.hiddenMs / 1000);
+/** The room (m) before and after a ford with nothing that can bump Benny there, at `speed` (see `fordClearMs`). */
+export const fordRoom = (speed: number) => Math.max(C.fordClearMin, speed * C.fordClearMs / 1000);
+/** Whether a thing on the road can bump Benny (pots, springboards, coins, Hearts and powers cannot): what the room left around the
+ *  logs and the fords keeps away, with the gaps, the pits and the fords themselves. */
+export const isDanger = (e: RunEntity) => ['barrier', 'beam', 'pillar', 'fireball', 'feather', 'flame'].includes(e.kind) || isFoe(e);
+/** Where a thing laid ahead will meet Benny at the latest: a ball or a bale rolls towards her once she is near (it meets her farther
+ *  when she runs faster; within her reach, `hitHalf`, a step of the rules). */
+const meetAt = (g: BennyRun, e: RunEntity) => e.kind !== 'fireball' || e.rolling ? e.z : e.z - rollLead(g, e.cart ? C.cartSpeed : C.fireSpeed, e.bale ? C.baleFrom : C.fireFrom, speedAhead(g, e.z)) + C.hitHalf;
+/** Where the last thing laid so far that can bump Benny or make her fall ends (m): a thing, a gap, a pit, a ford, or the trap a rabbit
+ *  of the island will lay on its stretch (it falls within it, at most 8 m before its end). */
+function dangerEnd(g: BennyRun): number {
+  let end = -Infinity;
+  for (const e of g.entities) if (isDanger(e)) end = Math.max(end, meetAt(g, e));
+  for (const o of [...g.holes, ...g.pits, ...g.fords]) end = Math.max(end, o.to);
+  if (g.guest && isRunGuestTrap(g.guest.effect) && g.guest.state !== 'passed') end = Math.max(end, g.guest.to - 8);
+  return end;
+}
+/** Where the next pattern may start: past the room left after each log or arch to roll under and after each ford. */
+function roomFrom(g: BennyRun): number {
+  let from = -Infinity;
+  for (const e of g.entities) if (e.kind === 'beam') from = Math.max(from, e.z + hiddenAfter(speedAhead(g, e.z)));
+  for (const f of g.fords) from = Math.max(from, f.to + fordRoom(speedAhead(g, f.to)));
+  return from;
+}
 /** A side whose wall can be run on all along a trail of coins from `z` (30 m). */
 const trailSide = (g: BennyRun, z: number) => (['left', 'right'] as const).find(s => [0, 10, 20, 30].every(k => runnableAt(g, s, z + k)));
 /** A side whose wall can be run on from 25 m before `z` to 5 m after: the way past three pillars. */
 const wallSide = (g: BennyRun, z: number) => (['left', 'right'] as const).find(s => runnableAt(g, s, z - 25) && runnableAt(g, s, z) && runnableAt(g, s, z + 5));
 /** A hay bale in `lane`, laid farther by what it will roll, so that it meets Benny where a still thing laid at `meet` would. */
-const bale = (g: BennyRun, lane: number, meet: number) => add(g, 'fireball', lane, meet + rollLead(g, C.fireSpeed), {bale: true});
-/** A ford from `from`, its stones in `stones` (coins on them), `jump` a stretch of water to jump between two stones; returns its end. */
-function layFord(g: BennyRun, from: number, stones: number[], jump = false): number {
+const bale = (g: BennyRun, lane: number, meet: number) => add(g, 'fireball', lane, meet + rollLead(g, C.fireSpeed, C.baleFrom), {bale: true});
+/** A ford from `from` (or farther: `fordClearMs` of room past the last thing that can bump Benny), its stones in `stones` (coins on
+ *  them, and two on the bank before them, leading there); returns its end. Its stones are solid from one bank to the other (since
+ *  2 Dec. 2026 no stretch of water to jump between two stones: `Ford.jump` is no more laid). */
+function layFord(g: BennyRun, from: number, stones: number[]): number {
+  // (The speed taken 40 m past the farther of the two: more than the room itself, so never less than hers at the water.)
+  const end = dangerEnd(g); from = Math.max(from, end + fordRoom(speedAhead(g, Math.max(from, end) + 40)));
   const len = C.fordLen[0] + random(g) * (C.fordLen[1] - C.fordLen[0]), to = from + len;
-  const gap = jump ? C.fordJump[0] + random(g) * (C.fordJump[1] - C.fordJump[0]) : 0, mid = from + len / 2;
-  g.fords.push({from, to, stones: [...stones].sort((a, b) => a - b), ...(jump ? {jump: {from: mid - gap / 2, to: mid + gap / 2}} : {})});
-  // Coins on the stones (an arc over the water to jump, in the last ford), and two on the bank before them, leading there.
+  g.fords.push({from, to, stones: [...stones].sort((a, b) => a - b)});
   for (const lane of stones) {
     for (const k of [-4, -2]) add(g, 'coin', lane, from + k);
-    for (let at = from + .8; at < to; at += 1.6) add(g, 'coin', lane, at, jump && Math.abs(at - mid) < gap / 2 + .8 ? {up: 1.2} : {});
+    for (let at = from + .8; at < to; at += 1.6) add(g, 'coin', lane, at);
   }
   return to;
 }
@@ -754,12 +821,13 @@ function layPattern(g: BennyRun, pattern: RunPattern, z: number): number {
       return layFord(g, z, stones) + 2;
     }
     case 'ruinRow': {
-      // A row of ruined pillars with a way through (one or two lanes of them), then a stone of the ruins falling into one lane:
-      // jumped, or gone round.
+      // A row of ruined pillars with a way through (one or two lanes of them), then, `ruinStone` of the time, a stone of the ruins
+      // falling into one lane: jumped, or gone round.
       const free = any(), two = g.lanes > 2 && random(g) < .5 + .4 * d;
       const blocked = two ? all.filter(l => l !== free) : [pick(g, all.filter(l => l !== free))];
       for (const l of blocked) add(g, 'pillar', l, z, {ruin: true});
       for (const k of [6, 4, 2, 0]) add(g, 'coin', free, z - k);
+      if (random(g) >= C.ruinStone) return z;
       const at = z + Math.max(10, g.speed * .7); add(g, 'barrier', random(g) < .7 ? free : pick(g, all), at, {rock: 'up', ruin: true});
       return at;
     }
@@ -859,8 +927,8 @@ function layPattern(g: BennyRun, pattern: RunPattern, z: number): number {
     case 'tunnel': {
       // Beams across the road: roll under them, through a line of coins.
       const count = 1 + Math.round(random(g) * (1 + d)), lane = any();
-      for (let i = 0; i < count; i++) { for (const l of all) add(g, 'beam', l, z + i * 5); add(g, 'coin', lane, z + i * 5 + 2.5); }
-      return z + (count - 1) * 5;
+      for (let i = 0; i < count; i++) { for (const l of all) add(g, 'beam', l, z + i * C.tunnelStep); add(g, 'coin', lane, z + i * C.tunnelStep + C.tunnelStep / 2); }
+      return z + (count - 1) * C.tunnelStep;
     }
     case 'barriers': {
       const count = Math.min(g.lanes, 1 + Math.floor(random(g) * (2 + d * 1.5)));
@@ -1004,8 +1072,8 @@ function layPattern(g: BennyRun, pattern: RunPattern, z: number): number {
       // A pot with creatures (or more pots) lined up behind it in the same lane: break them one after the other, for a combo.
       const lane = any(), count = 2 + (random(g) < .3 + .4 * d ? 1 : 0);
       add(g, 'pot', lane, z);
-      // (`laneGap` apart: a row of chests 6 m apart looked piled up.)
-      for (let i = 1; i <= count; i++) add(g, random(g) < .6 ? pick(g, ['dragonnet', 'chest'] as const) : 'pot', lane, z + i * C.laneGap);
+      // (`laneGap` apart: a row of chests 6 m apart looked piled up. A creature `skittleFoe` of the time, else a pot.)
+      for (let i = 1; i <= count; i++) add(g, random(g) < C.skittleFoe ? pick(g, ['dragonnet', 'chest'] as const) : 'pot', lane, z + i * C.laneGap);
       return z + count * C.laneGap;
     }
     case 'hole': {
@@ -1110,13 +1178,13 @@ function layMoment(g: BennyRun, kind: RunMoment, z: number): number {
       end = at + 4; break;
     }
     case 'river': {
-      // « La rivière aux trois gués »: three fords, the stones in another lane each time (the order drawn), the last with water to jump
-      // between two stones; between them, short islets with a pot to kick and coins.
+      // « La rivière aux trois gués »: three fords, the stones in another lane each time (the order drawn; the last one no longer has water
+      // to jump between two stones, 2 Dec. 2026); between them, islets with a pot to kick and coins, `fordClearMs` of running long at least.
       const order = others(g, 3), islet = Math.max(20, g.speed * 1.4);
       for (let k = 0; k < 6; k++) add(g, 'coin', order[0], z + k * 2);
       let at = z + 12;
       for (let i = 0; i < 3; i++) {
-        const to = layFord(g, at, [order[i]], i === 2);
+        const to = layFord(g, at, [order[i]]);
         if (i < 2) { const next = order[i + 1]; add(g, 'pot', next, to + islet / 2); for (const k of [.7, .8]) add(g, 'coin', next, to + islet * k); at = to + islet; } else at = to;
       }
       end = at + 4; break;
@@ -1156,12 +1224,13 @@ function layMoment(g: BennyRun, kind: RunMoment, z: number): number {
     }
     case 'steeple': {
       // « Le grand steeple »: a tight hurdle race that speeds up: fences to jump, logs to roll under, a fence then a short hole, each
-      // beat a little closer than the last.
+      // beat a little closer than the last (past a log, never closer than the room left to see what comes).
       let gap = Math.max(14, g.speed * 1.05), at = z + 6, last = at; const floor = Math.max(12, g.speed * .85), lane = pick(g, all);
       for (const beatKind of ['barrier', 'beam', 'barrier', 'beam', 'barrier'] as const) {
         for (const l of all) add(g, beatKind, l, at);
         if (beatKind === 'barrier') [.8, 1.3, 1.5, 1.3, .8].forEach((up, i) => add(g, 'coin', lane, at - 4 + i * 2, {up})); else add(g, 'coin', lane, at + 2);
-        last = at; at += gap; gap = Math.max(floor, gap * .92);
+        // (Past a log, the room left to see what comes, 2 Dec. 2026: `hiddenMs`.)
+        last = at; at += beatKind === 'beam' ? Math.max(gap, hiddenAfter(speedAhead(g, at))) : gap; gap = Math.max(floor, gap * .92);
       }
       // The last fence, then a short hole a run-up later (the jump over the fence landed first).
       const hole = last + Math.max(11, g.speed * .9), len = C.plankHole[0] + random(g) * (C.plankHole[1] - C.plankHole[0]);
@@ -1299,7 +1368,8 @@ function spawn(g: BennyRun): void {
     const heartsSoFar = g.hearts + g.entities.reduce((n, e) => n + (e.kind === 'heart' ? 1 : 0), 0);
     if (z > C.heartFrom && tick % C.heartEvery === 0 && heartsSoFar < C.maxHeartsPerRun) add(g, 'heart', Math.floor(tick / C.heartEvery) % g.lanes, end + gap / 2);
     g.lanes = real;
-    g.nextSpawnZ = end + gap;
+    // (Past a log or a ford, the room left with nothing that can bump Benny, 2 Dec. 2026: `hiddenMs`, `fordClearMs`.)
+    g.nextSpawnZ = Math.max(end + gap, roomFrom(g));
   }
 }
 
@@ -1605,7 +1675,7 @@ function tick(g: BennyRun): void {
   }
   // Fireballs roll towards Benny once she is near (their way this tick counts for the meeting below).
   const roll = (e: RunEntity) => e.rolling ? (e.cart ? C.cartSpeed : C.fireSpeed) * dt : 0;
-  for (const e of g.entities) if (e.kind === 'fireball' && e.z - g.distance < C.fireFrom) { e.rolling = true; e.z -= roll(e); }
+  for (const e of g.entities) if (e.kind === 'fireball' && e.z - g.distance < (e.bale ? C.baleFrom : C.fireFrom)) { e.rolling = true; e.z -= roll(e); }
   for (const e of [...g.entities]) {
     if (g.over) break;
     if (e.z + roll(e) - before > C.hitHalf - 1e-9 && e.z - g.distance <= C.hitHalf) meet(g, e);
