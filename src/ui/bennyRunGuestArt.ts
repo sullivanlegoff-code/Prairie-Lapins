@@ -17,7 +17,8 @@ export const GUEST_ATLASES: readonly string[] = [...new Set(RUN_GUESTS.map(r => 
 /** The pictures drawn of each, by what it is doing (all in its atlas: tests/benny-run-guests-draw.test.ts). */
 export const GUEST_FRAMES = {
   volant: {wait: ['wait-1', 'wait-2'], carry: ['carry-1', 'carry-2']},
-  dadi: {wait: ['wait-1', 'wait-2'], boom: ['boom'], wave: ['wave']},
+  // (Running beside Benny, 2 Dec. 2026: his nodding and his waving, with a hop: no new painting.)
+  dadi: {wait: ['wait-1', 'wait-2'], run: ['wait-1', 'wait-2'], boom: ['boom'], wave: ['wave']},
   phoenix: {fly: ['fly-1', 'fly-2'], turn: ['turn'], feather: ['feather-1', 'feather-2']},
   feu: {run: ['run-1', 'run-2'], cross: ['cross-1', 'cross-2'], flame: ['flame-1', 'flame-2']},
 } as const satisfies Partial<Record<SpeciesId, Record<string, readonly string[]>>>;
@@ -38,7 +39,7 @@ export const FEATHER_HIGH = 2.4, FLAME_WIDE = 2.4, FEATHER_WIDE = 1.6;
 export const FEATHER_SHARE = .5, FLAME_SHARE = .78;
 
 /** How long the rabbit's line stays in its bubble (ms) and how long Dadi's wave of bass runs along the road. */
-export const GUEST_BUBBLE_MS = 2500, GUEST_WAVE_MS = 700, GUEST_BOOM_MS = 900;
+export const GUEST_BUBBLE_MS = 2500, GUEST_WAVE_MS = 700;
 
 export interface GuestPictures {
   /** Starts loading a rabbit's atlas (once a run). */

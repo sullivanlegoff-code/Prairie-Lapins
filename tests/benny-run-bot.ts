@@ -13,6 +13,7 @@
  * The rabbits of the island (1 Dec. 2026): Phoenix's feathers and Feu's flames are jumped like barriers; a helper (Volant, Dadi) is
  * gone to `guestChance` of the time (the edge lane beside it, when it is safe), otherwise left alone.
  */
+import {isRunGuestTrap} from '../src/config/bennyRunGuests';
 import {advanceBennyRun, BENNY_RUN as C, floorHeight, holeAt, inAir, ledgeHeight, pitAt, reach, runInput, runnableAt, sliding, startBennyRun, waterAt,
   type BennyRun, type HitCause, type RunEntity, type RunFoe, type RunEvent, type RunInput, RUN_FOES} from '../src/simulation/bennyRun';
 
@@ -85,7 +86,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
   const moments = new Map<number, string>();
   const guests: BotResult['guests'] = [];
   /** Where each rabbit of the island waited or laid its trap, by the start of its stretch. */
-  const guestPlaces = new Map<number, number>();
+  const guestPlaces = new Map<number, [number, number]>();
   /** Whether the bot goes to the helper that showed at this distance (drawn once for each). */
   const goes = new Map<number, boolean>();
   let lastGesture = -Infinity;
@@ -225,7 +226,10 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
     for (const h of g.holes) gaps.set(`h${h.from}`, {from: h.from, to: h.to});
     for (const p of g.pits) gaps.set(`p${p.from}`, {from: p.from, to: p.to});
     for (const f of g.fords) gaps.set(`f${f.from}`, {from: f.from, to: f.to});
-    if (g.guest && g.guest.state !== 'ahead') guestPlaces.set(g.guest.from, g.guest.z);
+    // (A rabbit's stretch once it has shown, its three attacks if a trap, and the road Dadi runs beside her, his waves beating what
+    // comes: places taken, 2 Dec. 2026.)
+    if (g.guest && g.guest.state !== 'ahead') guestPlaces.set(g.guest.from, [g.guest.from, isRunGuestTrap(g.guest.effect) ? g.guest.to : g.guest.z]);
+    if (g.escort) { const r = guestPlaces.get(-g.escort.since); guestPlaces.set(-g.escort.since, [r ? r[0] : g.distance, g.distance]); }
     for (const m of g.moments) moments.set(m.from, m.kind);
   }
   /** The rabbits of the island, from the run's events. */
@@ -247,7 +251,7 @@ export function playBot(seed: number, opts: Partial<BotOptions> = {}): BotResult
   const rows = new Set(met.filter(r => !r.foe).map(r => r.row));
   const holesMet = [...gaps.entries()].filter(([, v]) => v.from <= end);
   // (A rabbit of the island is something met too, apart from the decor and the creatures: its place on the road counts as taken.)
-  const guestsMet = [...guestPlaces.values()].filter(z => z <= end).map(z => [z, z] as [number, number]);
+  const guestsMet = [...guestPlaces.values()].filter(([from]) => from <= end).map(([from, to]) => [from, Math.min(to, end)] as [number, number]);
   const occupied: [number, number][] = [...met.map(r => [r.z, r.z] as [number, number]), ...holesMet.map(([, v]) => [v.from, Math.min(v.to, end)] as [number, number]), ...guestsMet].sort((a, b) => a[0] - b[0]);
   let emptyMetres = 0, cursor = g.calmTo;
   for (const [from, to] of occupied) { if (from - cursor >= 25) emptyMetres += from - cursor; cursor = Math.max(cursor, to); }

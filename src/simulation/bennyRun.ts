@@ -209,13 +209,19 @@ export const BENNY_RUN = {
    *  short run sees none (owner: « pas tous les lapins si la course dure pas longtemps »). Each has a stretch of road to itself, at
    *  least `guestLen` m long (more at a high speed), only coins on it. */
   guestFirstMs: 52_000, guestGapMs: 50_000, guestSpreadMs: 85_000, guestMaxMs: 210_000, guestLen: 70,
-  /** Where a helper waits (and a trap falls): this many seconds of running ahead of where Benny is when it shows (`guestLead` for a
-   *  helper and Phoenix's feathers, `guestFlameLead` for Feu's line of flames), at least `guestMinAhead` m. A trap falls (or is lit)
-   *  `guestDropShare` of the way, its shadow shown from its arrival. */
-  guestLead: 2.4, guestFlameLead: 2.5, guestMinAhead: 30, guestDropShare: .5,
-  /** Volant carries Benny `guestCarryMs` high over everything (the Envol's rule); Dadi's wave of bass strikes all ahead within
-   *  `guestWaveReach` m, every lane, then the coins come to her for `guestMagnetMs`. */
-  guestCarryMs: 4000, guestWaveReach: 45, guestMagnetMs: 6000,
+  /** Where a helper waits: `guestLead` s of running ahead of where Benny is when it shows, at least `guestMinAhead` m. */
+  guestLead: 2.4, guestMinAhead: 30,
+  /** Phoenix and Feu attack `guestAttacks` times (owner, 2 Dec. 2026, after his iPhone test: « Phoenix et Flouf doivent faire trois
+   *  attaques, pas une seule. On doit avoir plus de temps pour réagir à leurs attaques. »). Each attack is announced (its shadow on the
+   *  lanes it takes, the rabbit going there) `guestAttackLead` s of running before Benny reaches it (2.4 s, 2.5 s for Feu's line, until
+   *  then), and falls (or lights) `guestDropShare` of the way; the next is announced as she comes within `guestAttackNext` s of the
+   *  one before, so that two attacks are about `guestAttackLead - guestAttackNext` s apart. */
+  guestAttacks: 3, guestAttackLead: 3.5, guestAttackNext: 1.3, guestDropShare: .5,
+  /** Volant carries Benny `guestCarryMs` high over everything (the Envol's rule). Dadi, once Benny has come by him, runs beside her
+   *  for `guestEscortMs` (owner, 2 Dec. 2026: « Je veux plutôt qu'il coure avec Benny pendant 15 secondes et qu'ils tuent les ennemis
+   *  avec les ondes de son enceinte. »): a wave of bass from his speaker every `guestWaveEvery` ms strikes the creatures and the pots
+   *  within `guestWaveReach` m ahead, every lane (as a blow: their points and coins), never the decor. */
+  guestCarryMs: 4000, guestEscortMs: 15_000, guestWaveEvery: 1500, guestWaveReach: 32,
 } as const;
 
 export type RunSetting = 'grotte' | 'pont' | 'montagne';
@@ -256,8 +262,9 @@ export interface RunGuest {
   species: SpeciesId; camp: RunGuestCamp; effect: RunGuestEffect; line: string; atlas: string;
   side: Side; from: number; to: number; z: number;
   state: RunGuestState; arrivedAt: number | null;
-  /** A trap's: when it falls or lights (ms), the lanes it covers, and its things. */
-  dropAt?: number; lanes?: number[]; ids?: number[];
+  /** A trap's attack under way: when it falls or lights (ms), the lanes it covers, and its things; which attack it is (1 to
+   *  `guestAttacks`) and when it was announced. */
+  dropAt?: number; lanes?: number[]; ids?: number[]; attack?: number; announcedAt?: number;
 }
 
 /** A thing on the road. `lane` is 0 to `lanes - 1`; a wall coin's lane is -1 (left wall) or `lanes` (right wall). */
@@ -353,6 +360,11 @@ export type RunEvent =
   | {type: 'guestHelp'; guest: RunGuest}
   /** Benny went past a helper without coming near: it stays behind. */
   | {type: 'guestMissed'; guest: RunGuest}
+  /** A trap's attack announced (its shadow shows, the rabbit goes there): `attack` 1 to `guestAttacks`. */
+  | {type: 'guestAttack'; guest: RunGuest; attack: number}
+  /** Dadi's speaker sends a wave of bass (it struck `struck` creatures and pots), and Dadi leaving her at the end of his run. */
+  | {type: 'guestWave'; species: SpeciesId; struck: number}
+  | {type: 'guestLeave'; species: SpeciesId}
   /** A trap falls (Phoenix's feathers) or lights (Feu's flames): `entities` are its things on the road. */
   | {type: 'guestTrap'; guest: RunGuest; entities: RunEntity[]};
 
@@ -448,8 +460,9 @@ export interface BennyRun {
   guestSeed: number;
   /** Volant carrying Benny (the Envol's rule, until `until`), for the drawing; null otherwise. */
   carry: {species: SpeciesId; until: number} | null;
-  /** The coins come to Benny until then (Dadi's help), apart from the powers. */
-  guestMagnetUntil: number;
+  /** Dadi running beside Benny (since `since`, until `until`, his next wave at `nextWave`, all ms), for the rules and the drawing; null
+   *  otherwise. */
+  escort: {species: SpeciesId; atlas: string; since: number; until: number; nextWave: number} | null;
 }
 
 /**
@@ -525,7 +538,7 @@ export function startBennyRun(now: number, seed = Math.floor(Math.random() * 214
     challenge: null, challengesDone: 0, nextChallengeAt: now + C.challengeFirstMs,
     over: false, events: [], queuedJumpUntil: 0, paceFrom: now, calmTo: C.calmLen, calmLeftAt: null, tutorial: tutorial ? {step: 0, ids: [], tries: 0, struck: 0, waiting: true} : null,
     hits: {decor: 0, creature: 0, lapin: 0}, endCause: null,
-    guest: null, nextGuestAt: now + C.guestFirstMs, lastGuest: null, guestSeed: ((seed >>> 0) ^ 0x9E3779B9) >>> 0 || 1, carry: null, guestMagnetUntil: 0,
+    guest: null, nextGuestAt: now + C.guestFirstMs, lastGuest: null, guestSeed: ((seed >>> 0) ^ 0x9E3779B9) >>> 0 || 1, carry: null, escort: null,
   };
   g.nextSettingAt = now + settingDelay(g); if (!C.worldsChange) g.nextSettingAt = Infinity;
   layCalmStart(g);
@@ -1175,7 +1188,10 @@ function layMoment(g: BennyRun, kind: RunMoment, z: number): number {
 /** The rabbits' own draw (the same generator as `random`, on `guestSeed`): their comings leave the road's draws as they were. */
 const guestRandom = (g: BennyRun) => { g.guestSeed = (g.guestSeed + 0x6D2B79F5) >>> 0; let t = g.guestSeed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 /** The length of a rabbit's stretch of road at the present speed (a trap must fall inside it, even at the top speed). */
-const guestLength = (g: BennyRun) => Math.max(C.guestLen, g.speed * (C.guestFlameLead + .7) + 10);
+const guestLength = (g: BennyRun, trap = true) => trap
+  // (A trap's three attacks: the first announced as she comes in, each next one as she nears the one before.)
+  ? Math.max(C.guestLen, g.speed * (C.guestAttackLead + (C.guestAttacks - 1) * (C.guestAttackLead - C.guestAttackNext) + .8) + 15)
+  : Math.max(C.guestLen, g.speed * (C.guestLead + .7) + 10);
 /** The sides of the road with an edge (a wall or a fence, not the void) all along `from` to `to`: where a helper may wait. */
 const guestSides = (g: BennyRun, from: number, to: number): Side[] =>
   (['left', 'right'] as const).filter(s => !g.walls.some(w => w.side === s && w.void && w.to > from && w.from < to));
@@ -1184,7 +1200,7 @@ const guestSides = (g: BennyRun, from: number, to: number): Side[] =>
  *  of setting, and of anything but coins (a gap, a pit, a ford, stairs, a platform, a gust, an obstacle or a creature). Else it waits
  *  for the next stretch that is free. */
 function guestDue(g: BennyRun, z: number): boolean {
-  if (g.tutorial || g.at < g.nextGuestAt || g.at - g.paceFrom < C.guestFirstMs || z < g.calmTo + C.firstAt) return false;
+  if (g.tutorial || g.escort || g.at < g.nextGuestAt || g.at - g.paceFrom < C.guestFirstMs || z < g.calmTo + C.firstAt) return false;
   if (g.lanes !== 3 || g.baseLanes !== 3) return false;
   const from = z, to = z + guestLength(g), over = (a: number, b: number) => a < to + 10 && b > from - 10;
   if (g.zones.some(w => over(w.from - C.wideClear, w.to + C.wideClear)) || (g.upcoming && over(g.upcoming.z, g.upcoming.z))) return false;
@@ -1195,7 +1211,7 @@ function guestDue(g: BennyRun, z: number): boolean {
 /** Lays a rabbit of the island's stretch from `z` (only coins on it) and draws the next one's time; returns where it ends. The camp is
  *  drawn heads or tails, then a rabbit of that camp by its `weight`, never the one before; a helper waits on a side with an edge. */
 function layGuest(g: BennyRun, z: number, given?: RunGuestRow): number {
-  const from = z, to = z + guestLength(g);
+  const from = z; let to = z + guestLength(g);
   layWalls(g, to + C.wallSegment); // (The sides of the whole stretch laid already, to know where an edge is.)
   const sides = guestSides(g, from, to);
   let row = given;
@@ -1208,6 +1224,7 @@ function layGuest(g: BennyRun, z: number, given?: RunGuestRow): number {
     for (const r of list) { roll -= r.weight; if (roll < 0) { row = r; break; } }
   }
   const trap = isRunGuestTrap(row.effect), choice: readonly Side[] = trap || !sides.length ? ['left', 'right'] : sides;
+  if (!trap) to = from + guestLength(g, false);
   const side = choice[Math.min(choice.length - 1, Math.floor(guestRandom(g) * choice.length))];
   // A helper waits `guestLead` s of running past the stretch's start; a trap's place is set when it shows (see followGuest).
   const meet = Math.min(to - 10, from + Math.max(C.guestMinAhead, g.speed * C.guestLead));
@@ -1222,52 +1239,69 @@ function layGuest(g: BennyRun, z: number, given?: RunGuestRow): number {
   return to;
 }
 /** Volant carries Benny (the Envol's rule, `guestCarryMs`, her road of coins in the sky; an Envol under way is made longer, another
- *  power gives way to it as to a new power picked up); Dadi's wave of bass strikes every pot and creature ahead within
- *  `guestWaveReach` m, every lane, then the coins come to her for `guestMagnetMs` (apart from the powers). */
+ *  power gives way to it as to a new power picked up); Dadi runs beside her for `guestEscortMs`, his first wave at once. */
 function guestHelp(g: BennyRun, q: RunGuest): void {
   if (q.effect === 'carry') {
     if (g.wall) endWall(g);
     if (powerActive(g, 'flight')) g.active!.until = Math.max(g.active!.until, g.at + C.guestCarryMs);
     else { g.active = {power: 'flight', until: g.at + C.guestCarryMs}; g.airUntil = 0; g.pound = false; g.slideUntil = 0; skyTrail(g, C.guestCarryMs); }
     g.carry = {species: q.species, until: g.active!.until};
-  } else if (q.effect === 'bassWave') {
-    for (const e of g.entities.filter(o => strikable(o) && o.z - g.distance >= -C.hitHalf && o.z - g.distance <= C.guestWaveReach)) strike(g, e, 'bass');
-    g.guestMagnetUntil = g.at + C.guestMagnetMs;
-  }
+  } else if (q.effect === 'bassWave') g.escort = {species: q.species, atlas: q.atlas, since: g.at, until: g.at + C.guestEscortMs, nextWave: g.at};
 }
-/** The rabbit of the island as Benny comes: it shows at the start of its stretch (a trap then sets where its feathers or flames fall,
- *  `guestLead` or `guestFlameLead` s ahead, and when), a helper helps or is missed as she passes it, a trap falls; it is forgotten a
- *  while after its stretch. `before`: where Benny was at the last step. */
+/** Dadi beside Benny: a wave of bass every `guestWaveEvery` ms strikes the creatures and the pots ahead within `guestWaveReach` m,
+ *  every lane (never the decor); at the end he leaves her. */
+function followEscort(g: BennyRun): void {
+  const d = g.escort; if (!d) return;
+  if (g.at >= d.until) { g.escort = null; g.events.push({type: 'guestLeave', species: d.species}); return; }
+  if (g.at < d.nextWave) return;
+  d.nextWave += C.guestWaveEvery;
+  const hit = g.entities.filter(o => strikable(o) && !o.knock && o.z - g.distance >= -C.hitHalf && o.z - g.distance <= C.guestWaveReach);
+  for (const e of hit) strike(g, e, 'bass');
+  g.events.push({type: 'guestWave', species: d.species, struck: hit.length});
+}
+/** A trap's attack: where its feathers fall or its flames light (`guestAttackLead` s ahead, inside its stretch) and when, the lanes
+ *  they take (Phoenix: Benny's lane, one time in two a second one, never all three; Feu: the whole road), announced at once. */
+function guestAttack(g: BennyRun, q: RunGuest): void {
+  const ahead = Math.max(C.guestMinAhead, g.speed * C.guestAttackLead);
+  q.attack = (q.attack ?? 0) + 1; q.announcedAt = g.at;
+  q.z = Math.min(q.to - 8, g.distance + ahead);
+  q.dropAt = g.at + 1000 * (q.z - g.distance) / Math.max(1, g.speed) * C.guestDropShare;
+  if (q.effect === 'flameLine') q.lanes = laneList(g);
+  else {
+    const first = Math.max(0, Math.min(g.lanes - 1, g.lane)), rest = laneList(g).filter(l => l !== first);
+    q.lanes = guestRandom(g) < .5 && g.lanes > 2 ? [first, rest[Math.floor(guestRandom(g) * rest.length)]] : [first];
+  }
+  const kind: RunKind = q.effect === 'flameLine' ? 'flame' : 'feather';
+  q.ids = q.lanes.map(l => add(g, kind, l, q.z, {guest: q.species, dropAt: q.dropAt}).id);
+  q.state = 'warning';
+  g.events.push({type: 'guestAttack', guest: q, attack: q.attack});
+}
+/** The rabbit of the island as Benny comes: it shows at the start of its stretch (a trap then announces its first attack), a helper
+ *  helps or is missed as she passes it, a trap's attacks fall one after the other; it is forgotten a while after its stretch (Dadi
+ *  runs on beside her: `followEscort`). `before`: where Benny was at the last step. */
 function followGuest(g: BennyRun, before: number): void {
   const q = g.guest; if (!q) return;
   if (q.state === 'ahead' && g.distance >= q.from) {
     q.arrivedAt = g.at;
-    if (isRunGuestTrap(q.effect)) {
-      const ahead = Math.max(C.guestMinAhead, g.speed * (q.effect === 'flameLine' ? C.guestFlameLead : C.guestLead));
-      q.z = Math.min(q.to - 8, g.distance + ahead);
-      q.dropAt = g.at + 1000 * (q.z - g.distance) / Math.max(1, g.speed) * C.guestDropShare;
-      if (q.effect === 'flameLine') q.lanes = laneList(g);
-      else {
-        // Phoenix aims at Benny's lane, and one time in two at a second lane: never all three, a way always left.
-        const first = Math.max(0, Math.min(g.lanes - 1, g.lane)), rest = laneList(g).filter(l => l !== first);
-        q.lanes = guestRandom(g) < .5 && g.lanes > 2 ? [first, rest[Math.floor(guestRandom(g) * rest.length)]] : [first];
-      }
-      const kind: RunKind = q.effect === 'flameLine' ? 'flame' : 'feather';
-      q.ids = q.lanes.map(l => add(g, kind, l, q.z, {guest: q.species, dropAt: q.dropAt}).id);
-      q.state = 'warning';
-    } else q.state = 'waiting';
     g.events.push({type: 'guestArrive', guest: q, line: q.line});
+    if (isRunGuestTrap(q.effect)) guestAttack(g, q); else q.state = 'waiting';
   }
   if (q.state === 'warning' && g.at >= q.dropAt!) {
     q.state = 'trap'; g.events.push({type: 'guestTrap', guest: q, entities: g.entities.filter(e => q.ids!.includes(e.id))});
   }
-  if ((q.state === 'warning' || q.state === 'trap') && g.distance > q.z + C.hitHalf) q.state = 'passed';
+  // The next attack as she nears this one (`guestAttackNext` s from it); after the last, it is past.
+  if (q.state === 'trap' && (q.attack ?? 0) < C.guestAttacks && (q.z - g.distance) <= g.speed * C.guestAttackNext) guestAttack(g, q);
+  else if ((q.state === 'warning' || q.state === 'trap') && (q.attack ?? 0) >= C.guestAttacks && g.distance > q.z + C.hitHalf) q.state = 'passed';
   if (q.state === 'waiting' && before < q.z && g.distance >= q.z) {
     // Beside it: in the edge lane of its side or on that side's wall, on the ground, jumping or flying.
     const near = g.fallFrom === null && !g.overVoid && (g.wall ? g.wall.side === q.side : g.lane === (q.side === 'left' ? 0 : g.lanes - 1));
     if (near) { q.state = 'helped'; guestHelp(g, q); g.events.push({type: 'guestHelp', guest: q}); } else { q.state = 'missed'; g.events.push({type: 'guestMissed', guest: q}); }
   }
   if (g.distance > q.to + 60 && !g.carry) g.guest = null;
+}
+/** (The rabbits of the island, each step: the one on the road, and Dadi running beside her.) */
+function followGuests(g: BennyRun, before: number): void {
+  followGuest(g, before); followEscort(g);
 }
 /** The stretch of the rabbit of the island `species` laid from `z` as the game lays it (for the tests and the laboratory); returns
  *  where it ends. */
@@ -1485,7 +1519,7 @@ function meet(g: BennyRun, e: RunEntity): void {
   }
   if (e.kind === 'coin') {
     if (g.wall) return;
-    if (e.lane === g.lane || powerActive(g, 'magnet') || g.at < g.guestMagnetUntil) { g.entities = g.entities.filter(o => o !== e); gainCoins(g, e, 1); }
+    if (e.lane === g.lane || powerActive(g, 'magnet')) { g.entities = g.entities.filter(o => o !== e); gainCoins(g, e, 1); }
     return;
   }
   // A trap of the Dragon's friends harms nobody before it has fallen (or been lit): only its shadow is there.
@@ -1591,7 +1625,7 @@ function tick(g: BennyRun): void {
   if (g.over) return;
   // A jump asked for just before landing.
   if (g.queuedJumpUntil && !inAir(g) && !g.wall) { const fresh = g.at <= g.queuedJumpUntil; g.queuedJumpUntil = 0; if (fresh) runInput(g, g.at, 'up'); }
-  followGuest(g, before);
+  followGuests(g, before);
   for (const e of g.entities) if (e.rock === 'up' && e.z - g.distance <= C.rockLand) { e.rock = 'down'; g.events.push({type: 'rockfall', entity: e}); }
   for (const e of g.entities) if (e.geyser === 'idle' && e.z - g.distance <= C.geyserAt) { e.geyser = 'up'; g.events.push({type: 'geyser', entity: e}); }
   // A chest struck once is thrown on along the road: it knocks down the creatures and pots it meets, and breaks against decor or in a hole.
