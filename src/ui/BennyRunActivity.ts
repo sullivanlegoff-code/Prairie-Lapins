@@ -1716,7 +1716,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
         c.fillStyle = '#8a6440'; c.fillRect(x - w / 2, y - h * .9, w, h * .3); c.fillRect(x - w / 2, y - h * .45, w, h * .3); return true;
       }
       case 'spring': {
-        // The springboard (16 Nov.): a board on a golden spring, a green arrow painted on it, pressed a little lower to the road.
+        // The springboard (16 Nov.): a board on a golden spring, pressed a little lower to the road (its green arrow painted out on
+        // 2 Dec. 2026, owner: « Plus de flèches dans le jeu »).
         if (fitted(c, 'obstacles', 'spring', x, y, w, h * 1.05)) return true;
         return false;
       }
