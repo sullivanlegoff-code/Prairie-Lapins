@@ -28,7 +28,7 @@ import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, 
   FIELD, FENCE_BACK_NEAR, SIDE_THINGS, FLOOR_PICTURES, DECOR, STRIP_LEVELS, stripKey, SIDE_PICTURES, decorLoaded, decorTiled, stripsPrepared,
   STRIP_HIGH, GROUND_RATIO, SLOW_DRAW_MS, DETAIL, WALL_THICK, STREAK_FROM, GAP_MIN_PX, BEND, SLAB_TILE, GROW, PROP_GROW, GHOST_AHEAD, SKY_FILES,
   GATES, GATE_BRIDGE, SKY_FADE, SKY_FOOT, ROAD_GROUND, MEADOW, MEADOW_BANDS, ROAD_EDGE, PROP_SHEET, PROPS, ROAD_FILL, BASE_TILE, MID_LOOK, FOG_FROM,
-  FOG, hash01, hazeAt, PLANK_ALONG, PAINTED_LOOK, SETTING_NAMES, CHALLENGE_TEXT, MAGNET_PULL, FLASH_MS, POWER_ENDING, LABEL_UNTIL, HINTS, HINTS_KEY,
+  FOG, hash01, hazeAt, PLANK_ALONG, PAINTED_LOOK, SETTING_NAMES, CHALLENGE_TEXT, MAGNET_PULL, FLASH_MS, POWER_ENDING, HINTS, HINTS_KEY,
   POWER_NAMES, SWIPE, SLOW_RATE, CATCH_UP_MS, HIT_STOP, plural, BENNY_AT, BENNY_SIZE, BLADES, CAMERA_BACK, CAM_LANE, CLIFF_DEPTH, CLIFF_TILE,
   COIN_FLIGHT, COIN_FLIGHTS, FAR, FLICK, FLOOR_RATIO, FOG_RGB, FOG_TO, GAP_SHADE, GATE_FLASH, HIT_STOP_GAP, HOLE_DARK, HOLE_RGB, HOP_CARRY,
   LANE_WIDTH, LUNGE_FROM, MEADOW_GREEN, MEADOW_TILE, NEAR, PROP_EVERY, SHAKES, STREAK_MS, TALLY_GAP, TALLY_MS, TURN_SPEED, VERGE, WALL_HEIGHT,
@@ -1423,7 +1423,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   /**
    * A row of pillars across the whole road coming (owner, 30 Nov.: « il faut courir sur un mur pour les esquiver. C'est bien mais il
    * faut que le game design le montre »): the wall to run on beside it lights up, a warm glow beating gently over its face on the
-   * last 22 m before the row, and painted arrows climb it, tipped towards it; the coins on it lead the way. Not once she is on a
+   * last 22 m before the row; the coins on it lead the way (no arrows since 2 Dec. 2026). Not once she is on a
    * wall, flying or charging. Creates nothing.
    */
   function wallCue(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
@@ -1444,20 +1444,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       c.globalAlpha = shown * (.65 + .35 * beat); c.strokeStyle = '#fff4c2'; c.lineWidth = 5; c.beginPath();
       for (let z = from; ; z = Math.min(to, z + 2)) { const x = screenX(dir * wallXAt(g, z), z), y = horizon + (eye - high) * scaleAt(z); if (z === from) c.moveTo(x, y); else c.lineTo(x, y); if (z >= to) break; }
       c.stroke();
-      // Three arrows climbing the face, one after the other, tipped towards the wall.
-      for (let i = 0; i < 4; i++) {
-        const z = ahead - 3 - i * 5; if (z < from || z > to) continue;
-        const rise = (now / 900 + i / 4) % 1, size = Math.min(110, Math.max(40, scaleAt(z) * 1.9));
-        c.globalAlpha = shown * (.35 + .65 * Math.sin(Math.PI * rise));
-        sprite(c, 'obstacles', 'arrow-up', screenX(dir * (wallXAt(g, z) - .5), z), horizon + (eye - .6 - rise * high * .55) * scaleAt(z), size, dir * .5);
-      }
-      // On the road ahead of Benny, a big arrow pointing at that wall, bobbing towards it (only while she is not beside it yet).
-      const z = Math.max(4, Math.min(12, ahead - 6)), lane = dir < 0 ? 0 : lanes - 1;
-      if (z >= from - 6 && g.lane !== lane) {
-        const size = Math.min(120, Math.max(44, scaleAt(z) * 1.6)), bob = Math.sin(now / 140) * size * .12;
-        c.globalAlpha = shown * (.75 + .25 * beat);
-        sprite(c, 'obstacles', 'arrow-up', screenX(laneX(viewLane) + dir * LANE_WIDTH * .9, z) + dir * bob, horizon + (eye - .9) * scaleAt(z), size, dir * Math.PI / 2);
-      }
+      // (No arrows any more, owner 2 Dec. 2026: « Plus de flèches dans le jeu ». The glow alone shows the wall.)
     }
     c.globalAlpha = 1;
   }
@@ -1578,23 +1565,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     // Over a chest struck once, higher: its dizzy stars show beneath.
     if (threatening(g, e)) { const r = Math.max(9, base.s * .32) * (1 + .12 * Math.sin(g.at / 90)), y = base.y - h * (e.kind === 'dragonnet' ? 1.3 : 1) - r * (e.kind === 'chest' && e.hp === 1 ? 3 : 1.6);
       c.fillStyle = '#d93a3a'; c.beginPath(); c.arc(base.x, y, r, 0, Math.PI * 2); c.fill(); c.fillStyle = '#fff'; c.font = `900 ${Math.round(r * 1.5)}px system-ui`; c.textAlign = 'center'; c.fillText('!', base.x, y + r * .52); return; }
-    // In a tunnel of logs, only the first one shows its arrow.
-    const inTunnel = e.kind === 'beam' && g.entities.some(o => o.kind === 'beam' && o.lane === e.lane && o.z < e.z && e.z - o.z <= BENNY_RUN.burrowKeep);
-    // The sign fades away once she has got past that obstacle a few times this run (it comes back after a bump on it). No more words
-    // over the road (16 Nov.): a painted arrow, up to jump, down to roll under, two side ones to get out of a cart's way, bobbing over
-    // it (the springboard has its own arrow painted on it). The word only while the arrows have not loaded.
-    const label = e.cart ? 'écarte-toi' : shape.label, passed = cleared.get(e.cart ? 'cart' : e.kind) ?? 0;
-    if (label && base.s > 18 && !inTunnel && passed < LABEL_UNTIL) {
-      const arrow = e.cart ? 'side' : e.kind === 'beam' ? 'arrow-down' : e.kind === 'spring' ? null : 'arrow-up';
-      const size = Math.min(96, Math.max(30, base.s * 1.1)), bob = Math.sin(g.at / 160 + e.id) * size * .12, top = base.y - h - size * .6 - bob;
-      if (!arrow) {}
-      // The log's arrow on its gable, pointing down to the way under it (over the gable it would float far up).
-      else if (e.kind === 'beam') { const k = h / OBSTACLE_HIGH.beamLog, roof = project(x, ahead, ground).y - OBSTACLE_HIGH.beamRoof * k, pane = base.y - h - roof;
-        if (!sprite(c, 'obstacles', arrow, base.x, roof + pane * .55 + bob * .5, Math.min(size, Math.max(24, pane * .62)))) { c.fillStyle = '#fff'; c.font = `700 ${Math.round(Math.max(10, base.s * .28))}px system-ui`; c.textAlign = 'center'; c.fillText(label, base.x, roof - 4); } }
-      else if (arrow === 'side') { if (sprite(c, 'obstacles', 'arrow-up', base.x - size * .5, top - size * .2, size * .75, -Math.PI / 2)) sprite(c, 'obstacles', 'arrow-up', base.x + size * .5, top - size * .2, size * .75, Math.PI / 2);
-        else { c.fillStyle = '#fff'; c.font = `700 ${Math.round(Math.max(10, base.s * .28))}px system-ui`; c.textAlign = 'center'; c.fillText(label, base.x, base.y - h - 4); } }
-      else if (!sprite(c, 'obstacles', arrow, base.x, top, size)) { c.fillStyle = '#fff'; c.font = `700 ${Math.round(Math.max(10, base.s * .28))}px system-ui`; c.textAlign = 'center'; c.fillText(label, base.x, base.y - h - 4); }
-    }
+    // No arrow and no word over the obstacles any more (owner, 2 Dec. 2026: « Plus de flèches dans le jeu »).
   }
   /** A struck creature's last moment, `k` from 0 to 1 where it was: the chest breaks open and its lid hops, the dragonnet is
    *  thrown up spinning and shrinks, the ember flares up tall and goes out, the flyer tumbles away upwards. */
