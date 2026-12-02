@@ -3,7 +3,7 @@ import screen from '../src/ui/BennyRunActivity.ts?raw';
 import guestArtSource from '../src/ui/bennyRunGuestArt.ts?raw';
 import RUN_ART from '../src/config/bennyRunArt.json';
 import {RUN_GUESTS} from '../src/config/bennyRunGuests';
-import {PAINTED} from '../src/ui/bennyRunLook';
+import {PAINTED, TAKE_OFF_MS, takeOffHeight} from '../src/ui/bennyRunLook';
 import {GUEST_ATLASES, GUEST_FRAMES, GUEST_HEIGHT, guestSquare} from '../src/ui/bennyRunGuestArt';
 
 /** « Benny Rampage »: the island's rabbits drawn in the run (1 Dec. 2026). */
@@ -39,6 +39,17 @@ describe('the island’s rabbits drawn in the run', () => {
     expect(screen).toContain("guestArt.draw(c, 'invite-dadi', GUEST_FRAMES.dadi.wave[0]");
     expect(screen).toContain("case 'feather': case 'flame': return guestTrap(c, e, x, y, w, at);");
     expect(screen).toMatch(/feather: \{colour: '#[0-9a-f]+', w: FEATHER_WIDE, h: FEATHER_HIGH, label: 'saute'\}/);
+  });
+  it('takes Benny up with Volant from where she is, over the Envol’s take-off, never at once (both kept under the top bar)', () => {
+    // From a wall (about 2.5 m) to the flight's height: still on the wall at the start, rising, never past the top, there at the end.
+    expect(takeOffHeight(2.5, 6, 0)).toBe(2.5);
+    let last = 2.5;
+    for (let ms = 30; ms <= TAKE_OFF_MS; ms += 30) { const h = takeOffHeight(2.5, 6, ms); expect(h).toBeGreaterThanOrEqual(last); expect(h).toBeLessThanOrEqual(6); last = h; }
+    expect(takeOffHeight(2.5, 6, TAKE_OFF_MS)).toBe(6); expect(takeOffHeight(2.5, 6, 5000)).toBe(6); expect(takeOffHeight(0, 6, 100)).toBeLessThan(4);
+    // The screen starts it when Volant takes her, from her height as last drawn, and the flight's height follows it.
+    expect(screen).toMatch(/case 'guestHelp':[\s\S]*?else \{ liftAt = g\.at; liftFrom = shownUp;/);
+    expect(screen).toContain('liftAt > powerFrom ? takeOffHeight(liftFrom, runHeight(g), g.at - liftAt)');
+    expect(screen).toContain('powerFrom = -1e9; liftAt = -1e9;');
   });
   it('gives the laboratory a rabbit to lay ahead, for captures', () => {
     expect(screen).toContain('guest(species: SpeciesId, ahead: number): number | null;');

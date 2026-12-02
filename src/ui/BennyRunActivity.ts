@@ -32,7 +32,7 @@ import {ANIM, PAINTED, coinFrame, FOE_SHEETS, PAINTED_BENNY, POSE_MS, landHold, 
   POWER_NAMES, SWIPE, SLOW_RATE, CATCH_UP_MS, HIT_STOP, plural, BENNY_AT, BENNY_SIZE, BLADES, CAMERA_BACK, CAM_LANE, CLIFF_DEPTH, CLIFF_TILE,
   COIN_FLIGHT, COIN_FLIGHTS, FAR, FLICK, FLOOR_RATIO, FOG_RGB, FOG_TO, GAP_SHADE, GATE_FLASH, HIT_STOP_GAP, HOLE_DARK, HOLE_RGB, HOP_CARRY,
   LANE_WIDTH, LUNGE_FROM, MEADOW_GREEN, MEADOW_TILE, NEAR, PROP_EVERY, SHAKES, STREAK_MS, TALLY_GAP, TALLY_MS, TURN_SPEED, VERGE, WALL_HEIGHT,
-  WALL_STRIDE_M, WALL_TILT_PAINTED, WING_CHANGE_MS, OBSTACLE_HIGH, RUIN_ARCH_HIGH, RUIN_TOP, WATER_TILE, WATER_FLOW, BANK_DEEP, DECK_M, DECK_BEHIND, DECK_FALL_MS, POST_SHARE, BALE_TURN_M, BALE_HOP_M, WALL_CUE_FROM, WALL_ROW_TIP, fullPillarRow, stairCuts, standHeight,
+  WALL_STRIDE_M, WALL_TILT_PAINTED, WING_CHANGE_MS, OBSTACLE_HIGH, RUIN_ARCH_HIGH, RUIN_TOP, WATER_TILE, WATER_FLOW, BANK_DEEP, DECK_M, DECK_BEHIND, DECK_FALL_MS, POST_SHARE, BALE_TURN_M, BALE_HOP_M, WALL_CUE_FROM, WALL_ROW_TIP, fullPillarRow, stairCuts, standHeight, takeOffHeight,
   RUIN_WALL, type PaintedName, type MeadowSheet, type DecorName, type StripLevel, type StripPicture, type HintKind, type RunSound} from './bennyRunLook';
 export {BENNY_RUN_DECOR, decorLoaded, decorTiled, stripsPrepared, FOG_FROM, FOG_TO, FOG_RGB, hazeAt, type RunSound} from './bennyRunLook';
 /** What a run won, said on the end card: pattes (its coins paid, none once the day's rewarded runs are used), Hearts, the
@@ -1858,7 +1858,10 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   const overAll = (g: BennyRun) => !g.wall && (powerActive(g, 'flight') || (bouncing(g) && runHeight(g) - floorHeight(g) > BENNY_RUN.overHeight));
   const bennyHeight = (g: BennyRun) => g.wall ? BENNY_RUN.wallRunHeight + Math.sin(leapArc * Math.PI) * 1.4 : powerActive(g, 'flight') ? takeOff(g) : runHeight(g);
   /** Flying, she rises to her flight's height over its first moment (drawn only: by the rules she is up there at once). */
-  const takeOff = (g: BennyRun) => { const k = Math.min(1, Math.max(0, g.at - powerFrom) / 450), e = 1 - (1 - k) * (1 - k); return floorHeight(g) + (runHeight(g) - floorHeight(g)) * e; };
+  /** (Taken up by Volant, from her height at that moment, `liftFrom`, since `liftAt`: from a wall too. The Envol from the ground.) */
+  const takeOff = (g: BennyRun) => liftAt > powerFrom ? takeOffHeight(liftFrom, runHeight(g), g.at - liftAt) : takeOffHeight(floorHeight(g), runHeight(g), g.at - powerFrom);
+  /** When Volant took her up and from what height (drawn), and her height as last drawn. */
+  let liftAt = -1e9, liftFrom = 0, shownUp = 0;
   /** The void: Benny drops, and the Dragon rises from below in its catch pose, and she lands on its back. */
   function fallCatch(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
     if (g.fallFrom === null) return;
@@ -1912,7 +1915,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     const hopUp = hopK < 0 ? 0 : HOP_HEIGHT * Math.sin(Math.PI * Math.max(0, (hopK - .1) / .9)) ** .8;
     const carry = hopK < 0 ? 0 : hopDir * HOP_CARRY * (swing?.far ? 4.5 : 1) * LANE_WIDTH * Math.sin(Math.PI * Math.min(1, Math.max(0, (hopK - .2) / .8)));
     const x = laneX(viewLane) + carry;
-    const up = bennyHeight(g) + hopUp, p = project(x, 0, up), s = p.s * BENNY_SIZE;
+    const up = bennyHeight(g) + hopUp, p = project(x, 0, up), s = p.s * BENNY_SIZE; shownUp = up;
     // Over the void she drops out of sight, faster and faster, smaller as she goes down (the Dragon dives after her).
     const drop = g.fallFrom === null ? 0 : Math.min(1, (g.at - g.fallFrom) / BENNY_RUN.fallMs / .45);
     if (drop > 0) { p.y += drop * drop * s * 1.6; c.save(); c.globalAlpha = 1 - drop * drop; c.translate(p.x, p.y); c.scale(1 - drop * .35, 1 - drop * .35); c.translate(-p.x, -p.y); }
@@ -2647,7 +2650,9 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       // The island's rabbits (1 Dec. 2026): its line in a bubble as it shows; Volant takes her up, Dadi turns the music on; the
       // feathers fall and the flames light.
       case 'guestArrive': guestArt.load(event.guest.atlas); sound(event.guest.camp === 'benny' ? 'power' : 'whoosh', event.guest.camp === 'benny' ? 1.2 : .8); break;
-      case 'guestHelp': if (event.guest.effect === 'bassWave') { boomAt = clock(); shakeFor('bump'); sound('shock', .7); later(120, () => sound('rumble', .5)); } else { sound('whoosh', 1.1); sound('power', 1.3); } break;
+      case 'guestHelp': if (event.guest.effect === 'bassWave') { boomAt = clock(); shakeFor('bump'); sound('shock', .7); later(120, () => sound('rumble', .5)); }
+        // Volant takes her up from where she is, as the Envol does (drawn): the camera rises with them, both kept under the top bar.
+        else { liftAt = g.at; liftFrom = shownUp; sound('whoosh', 1.1); sound('power', 1.3); } break;
       case 'guestTrap': sound(event.guest.effect === 'flameLine' ? 'sizzle' : 'whoosh', event.guest.effect === 'flameLine' ? 1 : 1.4); break;
       default: break;
     }
@@ -2844,7 +2849,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     slowLost = 0; slowUntil = 0; lastLoopAt = clock(); settingSince = -1e9; shownSetting = 'grotte'; gate = null;
     runBest = best; beaten = false; milestone = 0; metresBest = options.bestMetres?.() ?? 0; metresBeaten = false; score.classList.remove('benny-run-beaten');
     ending = null; endingShown = null; endingArt.release(); layer.classList.remove('benny-run-in-ending');
-    settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; boomAt = -1e9; guestSpot = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; splashes = []; splashed = -1; fx.reset(); powerFrom = -1e9; bubbleWas = false; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
+    settled = null; rowTold = false; rowAhead = -1; rowLookedAt = -1e9; game = startBennyRun(gameTime(), undefined, 3, withTutorial || best === 0); lanes = game.lanes; viewLanes = lanes; viewLane = game.lane; camX = 0; camUp = 0; landedAt = -1e9; wasUp = false; swing = null; pending = []; wallTilt = 0; laneSpeed = 0; rollFrom = -1e9; wasFlat = false; shock = null; boomAt = -1e9; guestSpot = null; cleared.clear(); flashes = []; coinFlights = []; tally = {count: 0, last: -1e9}; bits = []; rings = []; streaks = []; splashes = []; splashed = -1; fx.reset(); powerFrom = -1e9; liftAt = -1e9; bubbleWas = false; bend = 0; coinRun = 0; shake = null; hurtAt = null; running = true; card.hidden = true; counting = null; lastDrawAt = clock();
     holesAnnounced = 0; lastHoleSeen = -1; geysersUp.clear(); rocksDown.clear(); ghosts = []; pounces = []; gustAt = null;
     inRun = true; stopped = false;
     // The cave first (owner, 1 Dec. 2026), its one line at the top and the top bar hidden, unless a test starts straight in the run.

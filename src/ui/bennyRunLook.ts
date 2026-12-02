@@ -323,3 +323,9 @@ export function stairCuts(l: {from: number; to: number; top: number}, distance: 
  *  layout, measured from the road) if it has one, never under its usual height over that ground. (A coin laid over a platform was
  *  drawn twice its height over it, its shadow far under it.) */
 export const standHeight = (ground: number, up: number | undefined, usual: number) => up === undefined ? ground + usual : Math.max(up, ground + usual);
+/** How long the drawn take-off of a flight lasts (ms): by the rules she is up at once, on screen she rises (and the camera with her). */
+export const TAKE_OFF_MS = 450;
+/** Her drawn height `ms` after a take-off from `from` m to `to` m: quick, then slower, there at `TAKE_OFF_MS` (and before it starts,
+ *  still at `from`). Volant takes her from where she is (a wall, a jump): without it she was drawn at once 6 m up while the camera
+ *  followed slowly, he and she passing under the top bar and the challenge's line (audit of 1 Dec. 2026). */
+export const takeOffHeight = (from: number, to: number, ms: number) => { const k = Math.min(1, Math.max(0, ms) / TAKE_OFF_MS); return from + (to - from) * (1 - (1 - k) * (1 - k)); };
