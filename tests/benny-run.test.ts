@@ -212,6 +212,16 @@ describe('Benny Rampage rules', () => {
     // From the ground, the same jump stays low: no shock wave.
     const h = quiet(); runInput(h, h.at, 'up'); run(h, 300); runInput(h, h.at, 'down'); run(h, 300); expect(types(h)).not.toContain('shockwave');
   });
+  it('sends its shock wave 30 % farther (owner, 2 Dec. 2026): 1.95 m behind her to 7.8 m ahead, every lane', () => {
+    expect(C.shockReach).toBeCloseTo(6 * 1.3); expect(C.shockBehind).toBeCloseTo(1.5 * 1.3);
+    const g = quiet(); run(g, C.introMs);
+    // Landing now from a charge 2 m up: the creatures 7.3 m ahead and 1.6 m behind are struck, the one 8.6 m ahead stays.
+    g.pound = true; g.poundFrom = 2; g.airFrom = g.at - 100; g.airUntil = g.at + C.step / 2;
+    const near = place(g, 'dragonnet', 2, 7.3), behind = place(g, 'ember', 0, -1.6), far = place(g, 'dragonnet', 0, 8.6);
+    run(g, C.step);
+    expect(types(g)).toContain('shockwave');
+    expect(g.entities).not.toContain(near); expect(g.entities).not.toContain(behind); expect(g.entities).toContain(far);
+  });
   it('swiping away from the wall comes down into the middle lane at once, and strikes what waits there', () => {
     const g = quiet(); run(g, C.introMs); runInput(g, g.at, 'right'); runInput(g, g.at, 'right'); expect(g.wall?.side).toBe('right');
     place(g, 'dragonnet', 1, 4); runInput(g, g.at, 'left');

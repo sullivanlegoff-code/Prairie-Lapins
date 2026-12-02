@@ -2019,12 +2019,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     if (powerActive(g, 'flight') && !wall) { const k = Math.min(1, Math.max(0, bennyHeight(g) - floorHeight(g)) / BENNY_RUN.flightHeight), ground = project(x, 0, floorHeight(g));
       c.globalAlpha = .1 * k; c.fillStyle = '#000'; c.beginPath(); c.ellipse(ground.x, ground.y, w * .4, s * .09, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
     if (!inAir(g) && !wall && !powerActive(g, 'flight')) { const k = 1 - hopUp / HOP_HEIGHT * .35; c.fillStyle = `rgba(0,0,0,${.18 * k})`; c.beginPath(); c.ellipse(p.x, project(x, 0, floorHeight(g)).y, w * .55 * k, s * .12 * k, 0, 0, Math.PI * 2); c.fill(); }
-    // The shock wave: a golden ring spreading on the road around her.
-    if (shock !== null && now - shock < 450) {
-      const k = Math.max(0, (now - shock) / 450), ground = project(x, 0, 0), r = (BENNY_RUN.shockReach * .9) * k;
-      c.save(); c.globalAlpha = 1 - k; c.strokeStyle = '#ffd86b'; c.lineWidth = 6 * (1 - k) + 2;
-      c.beginPath(); c.ellipse(ground.x, ground.y, r * ground.s, r * ground.s * .35, 0, 0, Math.PI * 2); c.stroke(); c.restore();
-    }
+    // The shock wave: see shockDrawn.
+    shockDrawn(c, g, now, x);
     // The wand's rainbow sweep for a moment after a strike.
     const sweepAt = swing ? swing.at + (swing.hop ? HOP_MS.bound : 0) : 0;
     // (16 Nov.: a crisp crescent, white at its heart, edged with the rainbow, sweeping the way she strikes, out beyond her ears so that
@@ -2345,6 +2341,38 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     c.restore();
   }
   const ESCORT_LEAVE_MS = 1400;
+  /** The shock wave on the road (2 Dec. 2026): it opens as far as it strikes, from `shockBehind` m behind her to `shockReach` m ahead,
+   *  across the whole road, drawn lying on the ground in perspective: a gold wash, a wide soft glow, a bright gold band with a white
+   *  heart, a second thinner wave just behind it; a flash at her feet and short rays thrown out along the ground. */
+  const SHOCK_MS = 650, SHOCK_POINTS = 44;
+  function shockDrawn(c: CanvasRenderingContext2D, g: BennyRun, now: number, x: number): void {
+    if (shock === null || now - shock >= SHOCK_MS) return;
+    const t = now - shock, k = t / SHOCK_MS, feet = project(x, 0, floorHeight(g)), s0 = feet.s;
+    const back = BENNY_RUN.shockBehind, front = BENNY_RUN.shockReach, mid = (front - back) / 2, rz = (front + back) / 2, rx = halfAt(g, 0) + .5;
+    const ring = (r: number) => { c.beginPath();
+      for (let i = 0; i <= SHOCK_POINTS; i++) { const a = i / SHOCK_POINTS * Math.PI * 2, q = project(x + Math.cos(a) * rx * r, mid + Math.sin(a) * rz * r - mid * (1 - r), floorHeight(g));
+        if (i) c.lineTo(q.x, q.y); else c.moveTo(q.x, q.y); }
+      c.closePath(); };
+    const out = (u: number) => 1 - (1 - Math.max(0, Math.min(1, u))) ** 3;
+    c.save(); c.globalCompositeOperation = 'lighter'; c.lineJoin = 'round';
+    // The flash at her feet, and the rays along the ground.
+    if (t < 200) { const f = 1 - t / 200, R = s0 * (1.2 + 1.6 * t / 200), grad = c.createRadialGradient(feet.x, feet.y, 0, feet.x, feet.y, R);
+      grad.addColorStop(0, `rgba(255,250,225,${.95 * f})`); grad.addColorStop(.4, `rgba(255,214,110,${.6 * f})`); grad.addColorStop(1, 'rgba(255,170,60,0)');
+      c.fillStyle = grad; c.beginPath(); c.ellipse(feet.x, feet.y, R, R * .55, 0, 0, Math.PI * 2); c.fill(); }
+    if (t < 260) { const f = 1 - t / 260; c.strokeStyle = `rgba(255,236,170,${.85 * f})`; c.lineWidth = Math.max(1.5, s0 * .05);
+      for (let i = 0; i < 12; i++) { const a = (i + .5) / 12 * Math.PI * 2, r0 = out(t / 260) * .35, r1 = r0 + .28;
+        const p0 = project(x + Math.cos(a) * rx * r0, mid * r0 + Math.sin(a) * rz * r0, floorHeight(g)), p1 = project(x + Math.cos(a) * rx * r1, mid * r1 + Math.sin(a) * rz * r1, floorHeight(g));
+        c.beginPath(); c.moveTo(p0.x, p0.y); c.lineTo(p1.x, p1.y); c.stroke(); } }
+    // The main wave, then the second one 110 ms behind it.
+    const r = out(k), fade = 1 - k;
+    ring(r); c.fillStyle = `rgba(255,200,100,${.16 * fade})`; c.fill();
+    c.strokeStyle = `rgba(255,170,70,${.32 * fade})`; c.lineWidth = s0 * (.55 * fade + .12); c.stroke();
+    c.strokeStyle = `rgba(255,216,107,${.9 * fade})`; c.lineWidth = s0 * (.2 * fade + .05); c.stroke();
+    c.strokeStyle = `rgba(255,255,245,${Math.sqrt(fade)})`; c.lineWidth = Math.max(1.5, s0 * .06 * fade); c.stroke();
+    if (t > 110) { const k2 = (t - 110) / (SHOCK_MS - 110), r2 = out(k2) * .82;
+      ring(r2); c.strokeStyle = `rgba(255,236,190,${.55 * (1 - k2)})`; c.lineWidth = Math.max(1.5, s0 * .1 * (1 - k2)); c.stroke(); }
+    c.restore();
+  }
   /** The rabbit of the island on the road, where it is (in front of Benny when `front`, else behind her), its atlas loaded the
    *  moment it is laid ahead; Dadi's wave of bass running along the road. */
   function guestDrawn(c: CanvasRenderingContext2D, g: BennyRun, now: number, front: boolean): void {
@@ -2564,10 +2592,11 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
         later(delay, () => {
         // The chest's first blow pays nothing yet (it is thrown on): « Bam ! » rather than « +0 ».
         // Two blows at once (a chest knocked then broken, a double strike): the second rises above the first instead of over it.
-        { const t = clock(), row = flashes.filter(f => f.big && t - f.at < 300).length;
+        // (The shock wave's strikes write no « Bam ! » and open no ring of their own: the wave itself shows them, 2 Dec. 2026.)
+        if (event.points || event.by !== 'shock') { const t = clock(), row = flashes.filter(f => f.big && t - f.at < 300).length;
           flashes.push({at: t, text: event.points ? `+${event.points}` : 'Bam !', x: (p.x + width / 2) / 2, big: true, row}); }
         // A glowing ring opens on the ground under Benny with each strike.
-        { const b = project(laneX(viewLane), 0, bennyHeight(g)); rings.push({x: b.x, y: b.y, at: clock(), size: b.s * 1.2, ground: true}); }
+        if (event.by !== 'shock') { const b = project(laneX(viewLane), 0, bennyHeight(g)); rings.push({x: b.x, y: b.y, at: clock(), size: b.s * 1.2, ground: true}); }
         // Each strike of a combo a semitone higher (up to an octave); a new multiplier is announced.
         const pitch = 2 ** (Math.min(12, event.combo - 1) / 12);
         // The pot bursts into painted shards (its gold ones for a golden pot) and a puff of dust; a creature struck, a star of
@@ -2631,8 +2660,23 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
       case 'saved': word('Ouf, de justesse !'); break;
       // Out over the void in a jump: back onto the road before landing!
       case 'overVoid': tip('Au-dessus du vide : reviens sur la piste !', true); sound('jump', .8); break;
-      // The shock wave: a ring and a sound only, no slow motion and no shake (it must not slow the run down).
-      case 'shockwave': shock = clock(); word('Onde de choc !'); sound('shock'); break;
+      // The shock wave (2 Dec. 2026, owner: « Je ne veux pas que ce soit marqué sur l'écran [...] je veux un vrai visuel »): no word,
+      // a flash and a star at her feet, stones, sparks and dust thrown out, then dust raised all along the ring as it opens; a shake
+      // but no slow motion (it must not slow the run down).
+      case 'shockwave': {
+        shock = clock(); sound('shock'); later(60, () => sound('rumble', .55)); shakeFor('shock');
+        const fx0 = view.x, fy = view.feet, k = Math.max(20, view.s);
+        impactStar(fx0, fy - k * .25, k * 1.6);
+        pieces(fx0, fy - k * .1, ['stone', 'stone', 'wood'], 12, 620, k * .16, {spread: .95, up: .55, fall: 1900, life: 760, spin: 12});
+        pieces(fx0, fy - k * .2, ['spark', 'star'], 10, 760, k * .12, {spread: 1, up: .35, fall: 900, life: 480});
+        for (const d of [-1, 1]) dust(fx0 + d * k * .3, fy, k * .9, d, 4);
+        // (The dust the ring raises as it goes: out on both sides of the road, then far ahead.)
+        later(110, () => { const g2 = game; if (!g2) return; const a = project(-halfAt(g2, 1.5) * .75, 1.5, 0), b = project(halfAt(g2, 1.5) * .75, 1.5, 0);
+          dust(a.x, a.y, a.s * .95, -1, 3); dust(b.x, b.y, b.s * .95, 1, 3); });
+        later(260, () => { const g2 = game; if (!g2) return; for (const d of [-1, 0, 1]) { const q = project(d * halfAt(g2, BENNY_RUN.shockReach) * .7, BENNY_RUN.shockReach * .9, 0);
+          dust(q.x, q.y, q.s * 1.1, d || (Math.random() < .5 ? -1 : 1), 2, 1.3); } });
+        break;
+      }
       case 'challenge':
         if (event.points === undefined) tip(`Défi : ${CHALLENGE_TEXT[event.kind](event.goal)}`);
         else { word('Défi réussi !', WORD.big, `+${event.points}`); sound('power'); burst(width / 2, height * .3, ['#7be08a', '#ffe66b', '#fff'], 24, 360); }

@@ -49,8 +49,9 @@ export const BENNY_RUN = {
    * them in the picture; the same time in the air.) */
   springHeight: 6, springMs: 1300, overHeight: 2.4,
   /** Benny's height when running on a wall; a ground charge from `shockHeight` m or more sends a shock wave from `shockBehind` m
-   * behind her to `shockReach` m ahead, in every lane. */
-  wallRunHeight: 1.8, shockHeight: 1.6, shockBehind: 1.5, shockReach: 6,
+   * behind her to `shockReach` m ahead, in every lane (30 % farther since 2 Dec. 2026, owner: « Je veux qu'elle s'étende un peu plus
+   * (environ 30% en plus) »; it was 1.5 m and 6 m). */
+  wallRunHeight: 1.8, shockHeight: 1.6, shockBehind: 1.95, shockReach: 7.8,
   /** A ground charge that falls on a creature's head (at most `headHeight` m up) breaks it, and Benny rebounds off it. */
   headHeight: 1.6,
   /** A wall run lasts `wallMs` at most; walls come in segments of `wallSegment` m, `wallRunnable` of the draws a wall to run on (the others fences, see wallRuns). */

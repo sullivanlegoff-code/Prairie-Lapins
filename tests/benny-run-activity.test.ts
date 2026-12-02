@@ -2,6 +2,8 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountBennyRunActivity} from '../src/ui/BennyRunActivity';
 import {BENNY_RUN} from '../src/simulation/bennyRun';
+// @ts-expect-error -- the browser tsconfig has no Node types; Vitest runs this file in Node.
+import {readFileSync} from 'node:fs';
 
 /** The run's screen, driven by a hand clock and hand frames (no canvas drawing in happy-dom). These tests start straight in the run
  *  (`opening: false`): the start in the Dragon's cave before it has its own tests, in benny-run-cave.test.ts. */
@@ -306,5 +308,13 @@ describe('« Benny Rampage »: the meadow’s decor on the screen', () => {
     step(200);
     for (const file of ['foin', 'gue', 'pont', 'ruines', 'gue-berge-pres', 'gue-berge-loin']) expect([...drawn].some(url => url.endsWith(`assets/benny-run/${file}.webp`)), file).toBe(true);
     expect(g.over).toBe(false);
+  });
+});
+
+describe('« Benny Rampage »: the shock wave on the screen (owner, 2 Dec. 2026)', () => {
+  it('writes no word for it any more: its look alone shows it', () => {
+    const source = readFileSync('src/ui/BennyRunActivity.ts', 'utf8');
+    expect(source).not.toMatch(/word\(['`]Onde de choc/);
+    expect(source).toMatch(/case 'shockwave': \{[\s\S]{0,1200}impactStar\(/);
   });
 });
