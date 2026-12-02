@@ -70,6 +70,10 @@ export const BENNY_RUN = {
   /** A bump: Benny slows for `stumbleMs`; the Dragon stays `dragonMs`; she also shows for `introMs` at the start, all along the calm
    *  start, and `calmDragonMs` past its end (she drops back and flies off then, see `dragonVisible`). */
   stumbleMs: 900, stumbleSlow: .7, dragonMs: 10_000, introMs: 3000, calmDragonMs: 700,
+  /** After the first bump (her first life lost), nothing bumps her for `invincibleMs` (owner, 2 Dec. 2026: « Je veux une période
+   *  d'invincibilité de 5 secondes quand on perd sa première vie (sauf si on perd les deux d'un coup) »): a fall into a gap or a ford,
+   *  which costs both lives at once, still ends the run. */
+  invincibleMs: 5000,
   /** Combo: strikes less than `comboMs` apart; the multiplier grows by one every `comboStep` strikes, up to `comboMax`. */
   comboMs: 2500, comboStep: 3, comboMax: 5,
   /** Reaching the top multiplier sets off a frenzy: a coin magnet for `frenzyMs` (unless another power is on). */
@@ -244,11 +248,12 @@ export const BENNY_RUN = {
    *  then), and falls (or lights) `guestDropShare` of the way; the next is announced as she comes within `guestAttackNext` s of the
    *  one before, so that two attacks are about `guestAttackLead - guestAttackNext` s apart. */
   guestAttacks: 3, guestAttackLead: 3.5, guestAttackNext: 1.3, guestDropShare: .5,
-  /** Volant carries Benny `guestCarryMs` high over everything (the Envol's rule). Dadi, once Benny has come by him, runs beside her
-   *  for `guestEscortMs` (owner, 2 Dec. 2026: « Je veux plutôt qu'il coure avec Benny pendant 15 secondes et qu'ils tuent les ennemis
+  /** Volant carries Benny `guestCarryMs` high over everything (the Envol's rule). Dadi, as soon as he shows (since 2 Dec. 2026
+   *  evening, owner: « Je veux que Dadi coure avec nous plutôt qu'il soit là juste sur le côté. Il court avec Benny et tue tous les
+   *  ennemis avec son enceinte. Son pouvoir dure 15 secondes. »: she no longer has to come by him), runs with her for `guestEscortMs` (owner, 2 Dec. 2026: « Je veux plutôt qu'il coure avec Benny pendant 15 secondes et qu'ils tuent les ennemis
    *  avec les ondes de son enceinte. »): a wave of bass from his speaker every `guestWaveEvery` ms strikes the creatures and the pots
    *  within `guestWaveReach` m ahead, every lane (as a blow: their points and coins), never the decor. */
-  guestCarryMs: 4000, guestEscortMs: 15_000, guestWaveEvery: 1500, guestWaveReach: 32,
+  guestCarryMs: 4000, guestEscortMs: 15_000, guestWaveEvery: 1000, guestWaveReach: 45,
 } as const;
 
 export type RunSetting = 'grotte' | 'pont' | 'montagne';
@@ -333,6 +338,8 @@ export type RunEvent =
   | {type: 'cleared'; entity: RunEntity; points?: number}
   | {type: 'bump'; entity: RunEntity; cause: HitCause}
   | {type: 'shield'; entity: RunEntity}
+  /** A thing gone through unharmed while she is invincible (`invincibleMs` after her first life lost). */
+  | {type: 'spared'; entity: RunEntity}
   /** Caught by the Dragon: the run is over. After a fall (`entity.kind` 'hole'), `into` says where Benny fell (the run's endings,
    *  1 Dec. 2026: the void or a ford's water do not end the same way). */
   | {type: 'caught'; entity: RunEntity; cause: HitCause; into?: FellInto}
@@ -653,6 +660,8 @@ function followPlatform(g: BennyRun): void {
  *  after a bump. Only a bump puts her « on Benny's heels » for the rules (`dragonNear`: a second bump then ends the run). */
 export const dragonVisible = (g: BennyRun) => g.at - g.startedAt < C.introMs || inCalmStart(g) || (g.calmLeftAt !== null && g.at - g.calmLeftAt < C.calmDragonMs) || dragonNear(g);
 export const dragonNear = (g: BennyRun) => g.lastBumpAt !== null && g.at - g.lastBumpAt < C.dragonMs;
+/** Benny cannot be bumped: the first `invincibleMs` after her first life lost (never in the tutorial, where a bump only stumbles). */
+export const invincible = (g: BennyRun) => !g.tutorial && g.lastBumpAt !== null && g.at - g.lastBumpAt < C.invincibleMs;
 export const comboMultiplier = (combo: number) => Math.min(C.comboMax, 1 + Math.floor(Math.max(0, combo - 1) / C.comboStep));
 export const wallAt = (g: BennyRun, side: Side, z: number) => g.walls.find(w => w.side === side && w.from <= z && z < w.to);
 export const runnableAt = (g: BennyRun, side: Side, z: number) => !!wallAt(g, side, z)?.runnable;
@@ -1301,7 +1310,7 @@ function layGuest(g: BennyRun, z: number, given?: RunGuestRow): number {
   // Coins only: a short line in the middle lane, and for a helper a trail leading to the edge lane beside it.
   const mid = Math.floor(g.lanes / 2), edge = side === 'left' ? 0 : g.lanes - 1;
   for (let k = 0; k < 4; k++) add(g, 'coin', mid, from + 4 + k * 2);
-  if (!trap) for (let k = 16; k >= 4; k -= 3) add(g, 'coin', edge, meet - k);
+  if (!trap && row.effect !== 'bassWave') for (let k = 16; k >= 4; k -= 3) add(g, 'coin', edge, meet - k);
   g.lastGuest = row.species;
   // The next one: `guestGapMs` plus an exponential draw (mean `guestSpreadMs`), `guestMaxMs` at most in all.
   g.nextGuestAt = g.at + Math.min(C.guestMaxMs, C.guestGapMs - Math.log(1 - guestRandom(g)) * C.guestSpreadMs);
@@ -1353,7 +1362,10 @@ function followGuest(g: BennyRun, before: number): void {
   if (q.state === 'ahead' && g.distance >= q.from) {
     q.arrivedAt = g.at;
     g.events.push({type: 'guestArrive', guest: q, line: q.line});
-    if (isRunGuestTrap(q.effect)) guestAttack(g, q); else q.state = 'waiting';
+    if (isRunGuestTrap(q.effect)) guestAttack(g, q);
+    // Dadi catches up with her and runs with her at once, wherever she is; Volant waits beside the road for her to come by.
+    else if (q.effect === 'bassWave') { q.state = 'helped'; guestHelp(g, q); g.events.push({type: 'guestHelp', guest: q}); }
+    else q.state = 'waiting';
   }
   if (q.state === 'warning' && g.at >= q.dropAt!) {
     q.state = 'trap'; g.events.push({type: 'guestTrap', guest: q, entities: g.entities.filter(e => q.ids!.includes(e.id))});
@@ -1530,8 +1542,12 @@ function usePower(g: BennyRun, power: RunPower): void {
 /** A power given at once, as if picked up on the road (the laboratory's captures only: `window.__bennyRun.power`). */
 export function grantRunPower(g: BennyRun, power: RunPower): void { usePower(g, power); }
 function bump(g: BennyRun, e: RunEntity): void {
+  // With Dadi running with her, no creature reaches her: his speaker beats it first (« il tue tous les ennemis »).
+  if (g.escort && isFoe(e)) { strike(g, e, 'bass'); return; }
   g.entities = g.entities.filter(o => o !== e);
   if (powerActive(g, 'bubble')) { g.active = null; g.events.push({type: 'shield', entity: e}); if (e.bale) g.events.push({type: 'burst', entity: e}); return; }
+  // Just after her first life lost, she goes through it unharmed (her combo and challenge kept).
+  if (invincible(g)) { g.events.push({type: 'spared', entity: e}); if (e.bale) g.events.push({type: 'burst', entity: e}); return; }
   g.combo = 0; g.comboUntil = 0;
   // « Run without a bump »: it starts again from here.
   if (g.challenge?.kind === 'clean') g.challenge.from = Math.floor(g.distance);

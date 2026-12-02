@@ -172,15 +172,15 @@ describe('Benny Rampage: Volant carries Benny', () => {
 });
 
 describe('Benny Rampage: Dadi runs beside Benny (owner, 2 Dec. 2026)', () => {
-  it('passed beside him: he runs with her 15 s, a wave of bass every 1.5 s striking the creatures and pots ahead, never the decor', () => {
+  it('joins her as he shows: he runs with her 15 s, a wave of bass every second striking the creatures and pots ahead, never the decor', () => {
     const {g, q} = withGuest('dadi');
-    runInput(g, g.at, q.side);
     until(g, () => g.distance >= q.from);
-    expect(takeRunEvents(g).find(e => e.type === 'guestArrive')).toMatchObject({line: "C'est Dadi on t'a dit"});
-    until(g, () => q.state !== 'waiting');
+    // (She did not have to come by him: he joins her at once, his first wave with him.)
+    const shown = takeRunEvents(g);
+    expect(shown.find(e => e.type === 'guestArrive')).toMatchObject({line: "C'est Dadi on t'a dit"});
     expect(q.state).toBe('helped'); expect(g.escort).toMatchObject({species: 'dadi'});
-    // (His first wave at once, as he joins her.)
-    const since = g.at, first = takeRunEvents(g).filter(e => e.type === 'guestWave').length; expect(first).toBe(1);
+    expect(shown.some(e => e.type === 'guestHelp')).toBe(true);
+    const since = g.at, first = shown.filter(e => e.type === 'guestWave').length; expect(first).toBe(1);
     // Creatures and pots laid ahead as she runs on: each struck by a wave before she reaches it; a barrier stays.
     // (The barrier in a lane away from hers: the waves pass it by.)
     const struck: RunEntity[] = [], fence = place(g, 'barrier', g.lane === 0 ? 2 : 0, g.distance + 20);
@@ -205,17 +205,25 @@ describe('Benny Rampage: Dadi runs beside Benny (owner, 2 Dec. 2026)', () => {
     for (const e of during) expect(g.entities).not.toContain(e);
     expect(g.foes).toBeGreaterThan(5); expect(g.pots).toBeGreaterThan(3); expect(g.lastBumpAt).toBeNull();
   });
-  it('passed far from him: missed, he does not come, nothing struck', () => {
+  it('comes to her in the lane farthest from his side too: never missed (owner, 2 Dec. 2026: « Je veux que Dadi coure avec nous »)', () => {
     const {g, q} = withGuest('dadi');
     runInput(g, g.at, q.side === 'left' ? 'right' : 'left');
     until(g, () => g.distance >= q.from);
-    const foe = place(g, 'dragonnet', 1, q.z + 10);
-    until(g, () => q.state !== 'waiting'); expect(q.state).toBe('missed'); expect(g.escort).toBeNull();
-    expect(takeRunEvents(g).some(e => e.type === 'strike' && e.entity === foe)).toBe(false);
+    expect(q.state).toBe('helped'); expect(g.escort).not.toBeNull();
+    run(g, 3000); expect(takeRunEvents(g).some(e => e.type === 'guestMissed')).toBe(false);
+  });
+  it('beats a creature that has come right up to her between two waves: it never bumps her while he runs with her', () => {
+    const {g, q} = withGuest('dadi');
+    until(g, () => g.distance >= q.from); takeRunEvents(g);
+    // Just after a wave, a creature dropped 3 m ahead in her lane, then one beside her.
+    const foe = place(g, 'ember', g.lane, g.distance + 3); run(g, 600);
+    const events = takeRunEvents(g);
+    expect(events.find(e => e.type === 'strike' && e.entity === foe)).toMatchObject({by: 'bass'});
+    expect(events.some(e => e.type === 'bump')).toBe(false); expect(g.lastBumpAt).toBeNull();
   });
   it('no other rabbit comes while he runs with her', () => {
     const {g, q} = withGuest('dadi');
-    runInput(g, g.at, q.side); until(g, () => q.state === 'helped');
+    until(g, () => q.state === 'helped');
     g.nextGuestAt = 0; g.nextSpawnZ = g.distance + 10;
     run(g, C.guestEscortMs - 1000); expect(g.escort).not.toBeNull(); expect(g.guest === null || g.guest === q).toBe(true);
   });
@@ -269,15 +277,15 @@ describe('Benny Rampage: Phoenix\'s fire feathers, three attacks (owner, 2 Dec. 
     }
     until(g, () => q.state === 'passed'); expect(g.lastBumpAt).toBeNull();
   });
-  it('met on the ground: a bump of a rabbit (she still has a life), a second one: caught by the Dragon', () => {
+  it('met on the ground: a bump of a rabbit (she still has a life), the next ones gone through while she is invincible (5 s)', () => {
     const {g, q} = withGuest('phoenix');
     until(g, () => g.hits.lapin > 0);
     expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 1});
     expect(takeRunEvents(g).find(e => e.type === 'bump')).toMatchObject({cause: 'lapin', entity: {kind: 'feather'}});
     expect(g.over).toBe(false);
+    // (His next attacks come about 2 s apart: within her 5 s of invincibility, since 2 Dec. 2026 evening.)
     until(g, () => g.over || q.state === 'passed');
-    expect(g.over).toBe(true); expect(g.endCause).toBe('lapin');
-    expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({cause: 'lapin'});
+    expect(g.over).toBe(false); expect(g.hits.lapin).toBe(1); expect(takeRunEvents(g).some(e => e.type === 'spared')).toBe(true);
   });
   it('passed on a wall, flying or charging: nothing', () => {
     for (const how of ['wall', 'flight', 'dash'] as const) {
@@ -291,7 +299,7 @@ describe('Benny Rampage: Phoenix\'s fire feathers, three attacks (owner, 2 Dec. 
 });
 
 describe('Benny Rampage: Feu\'s lines of flames, three attacks (owner, 2 Dec. 2026)', () => {
-  it('three lines across the whole road, each announced well ahead; jumped: nothing; on the ground: a bump of a rabbit, then caught', () => {
+  it('three lines across the whole road, each announced well ahead; jumped: nothing; on the ground: a bump of a rabbit, then invincible', () => {
     let {g, q} = withGuest('feu');
     until(g, () => q.state !== 'ahead');
     expect(takeRunEvents(g).find(e => e.type === 'guestArrive')).toMatchObject({line: 'FLOUF FLOUF FLOUF'});
@@ -309,6 +317,7 @@ describe('Benny Rampage: Feu\'s lines of flames, three attacks (owner, 2 Dec. 20
     until(g, () => g.hits.lapin > 0);
     expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 1}); expect(g.over).toBe(false);
     expect(takeRunEvents(g).find(e => e.type === 'bump')).toMatchObject({cause: 'lapin', entity: {kind: 'flame', guest: 'feu'}});
-    until(g, () => g.over || q.state === 'passed'); expect(g.over).toBe(true); expect(g.endCause).toBe('lapin');
+    // (Her next two lines within her 5 s of invincibility: gone through.)
+    until(g, () => g.over || q.state === 'passed'); expect(g.over).toBe(false); expect(g.hits.lapin).toBe(1);
   });
 });

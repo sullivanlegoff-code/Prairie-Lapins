@@ -1,6 +1,6 @@
 import '../display/benny-run.css';
 import {FULLSCREEN_ACTIVITY_EVENT} from '../config/bennyFlightGameArt';
-import {advanceBennyRun, grantRunPower, BENNY_RUN, BENNY_RUN_SETTING_SHORT, comboMultiplier, floorHeight, ledgeHeight, platformAt, lanesAt, reach, settingAt, wallLane, dragonVisible, inAir, powerActive, runHeight, runInput, runSummary, sliding, startBennyRun, layRunMoment, layRunGuest, takeRunEvents, RUN_SETTINGS,
+import {advanceBennyRun, grantRunPower, BENNY_RUN, BENNY_RUN_SETTING_SHORT, comboMultiplier, floorHeight, ledgeHeight, platformAt, lanesAt, reach, settingAt, wallLane, dragonVisible, inAir, invincible, powerActive, runHeight, runInput, runSummary, sliding, startBennyRun, layRunMoment, layRunGuest, takeRunEvents, RUN_SETTINGS,
   type BennyRun, type RunGuest, type RunEntity, type RunEvent, type RunInput, type RunKind, type RunMoment, type RunPower, type RunSetting, type RunSummary, type TutorialStep, type WallSegment} from '../simulation/bennyRun';
 import {RUN_SIDES, type RunSidePicture} from '../config/bennyRunSides';
 import {pausableClock, settleCard} from './activityPause';
@@ -1950,7 +1950,8 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
     else if (inAir(g) && g.airUntil === g.bounceUntil && !g.pound) { const k = (g.at - g.airFrom) / (g.airUntil - g.airFrom); c.rotate(lean + Math.PI * 2 * Math.min(1, Math.max(0, (k - .15) / .6))); }
     else c.rotate(turning ? lean * .4 : lean);
     if (!flat) c.scale(1 / Math.sqrt(squash), squash);
-    if (g.at < g.stumbleUntil && Math.floor(now / 80) % 2) c.globalAlpha = .45;
+    // She blinks while she stumbles, and slower all through her invincibility after her first life lost (5 s).
+    if (g.at < g.stumbleUntil ? Math.floor(now / 80) % 2 : invincible(g) && Math.floor(now / 140) % 2) c.globalAlpha = .45;
     // Painted: her pose for the moment (the wall pose leans onto a wall on her right, mirrored for the left one; the strike swings
     // her wand the way she moved), standing on her feet.
     // The lane strike's hop and the forward roll have their own painted poses (sheets of 13 Nov.): the blow drawn to her right,
@@ -2321,17 +2322,20 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
   }
   /** The side Feu runs on for his attack under way: his own side first, then the other one after each crossing. */
   const feuSide = (q: RunGuest): 'left' | 'right' => ((q.attack ?? 1) % 2 === 1) === (q.side === 'left') ? 'left' : 'right';
-  /** Dadi running beside Benny (2 Dec. 2026): in the lane next to hers (or just beside her on a wall), level with her, hopping with
-   *  his speaker held up; each wave of bass, his speaker throbs; at the end he drops back, waving to her. */
+  /** Dadi running with Benny (2 Dec. 2026, evening: « Je veux que Dadi coure avec nous plutôt qu'il soit là juste sur le côté »): he
+   *  comes running from behind and runs shoulder to shoulder with her, a little more than half a lane to her side (towards the middle
+   *  of the road; on a wall, in the edge lane under her), hopping with his speaker held up; each wave of bass, his speaker throbs; at
+   *  the end he drops back, waving to her. */
   function escortDrawn(c: CanvasRenderingContext2D, g: BennyRun, now: number): void {
     const d = g.escort, gone = leaving && now - leaving.at < ESCORT_LEAVE_MS ? (now - leaving.at) / ESCORT_LEAVE_MS : -1;
     if (!d && gone < 0) return;
     guestArt.load('invite-dadi');
-    const toX = laneX(g.lane <= 0 ? 1 : g.lane >= lanes - 1 ? lanes - 2 : g.lane - 1) + (g.wall ? 0 : 0);
+    const step = laneX(1) - laneX(0), toward = g.lane >= lanes - 1 ? -1 : g.lane <= 0 ? 1 : -1;
+    const toX = g.wall ? laneX(g.wall.side === 'left' ? 0 : lanes - 1) : laneX(g.lane) + toward * step * .62;
     escortX += (toX - escortX) * Math.min(1, frameDt * 6);
-    const since = d ? g.at - d.since : 1e9, join = Math.min(1, since / 600);
+    const since = d ? g.at - d.since : 1e9, join = Math.min(1, since / 900);
     // (Level with her, a little behind: drawn at her size; at the end he drops back.)
-    const ahead = gone >= 0 ? -.4 - 11 * gone * gone : -6 + 5.6 * ease(join), x = gone >= 0 ? leaving!.x : escortX;
+    const ahead = gone >= 0 ? -.3 - 11 * gone * gone : -9 + 8.7 * ease(join), x = gone >= 0 ? leaving!.x : escortX;
     const hop = gone >= 0 ? 0 : Math.abs(Math.sin(now / 115)) * .35, pulse = waves.length ? Math.max(0, 1 - (now - waves[waves.length - 1].at) / 220) : 0;
     const p = project(x, ahead, hop), side = guestSquare('invite-dadi', 'dadi', bennyMetres) * p.s * (1 + .06 * pulse);
     c.fillStyle = 'rgba(40,20,10,.2)'; c.beginPath(); const g0 = project(x, ahead, 0); c.ellipse(g0.x, g0.y, side * .2, Math.max(1, side * .045), 0, 0, Math.PI * 2); c.fill();
@@ -2597,6 +2601,7 @@ export function mountBennyRunActivity(host: HTMLElement, options: {
         break;
       // (The bubble bursts on her as it goes: see draw.)
       case 'shield': word('La bulle te protège !'); sound('power'); break;
+      case 'spared': sound('power'); break;
       case 'power': { word(`${POWER_NAMES[event.power]} !`); sound('power'); powerFrom = g.at; fx.start(event.power, view, clock());
         // The dash sets off with a blast: a puff of dust on both sides, a light shake, a whoosh.
         if (event.power === 'dash') { const ground = project(laneX(viewLane), 0, floorHeight(g)); dust(ground.x, ground.y, ground.s * .7, -1, 2); dust(ground.x, ground.y, ground.s * .7, 1, 2); shakeFor('power'); sound('whoosh', 1.15); }

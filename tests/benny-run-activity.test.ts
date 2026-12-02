@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountBennyRunActivity} from '../src/ui/BennyRunActivity';
+import {BENNY_RUN} from '../src/simulation/bennyRun';
 
 /** The run's screen, driven by a hand clock and hand frames (no canvas drawing in happy-dom). These tests start straight in the run
  *  (`opening: false`): the start in the Dragon's cave before it has its own tests, in benny-run-cave.test.ts. */
@@ -47,6 +48,7 @@ describe('« Benny Rampage » screen', () => {
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     // The danger is shown, not written: the screen's edges beat red while the Dragon is on Benny's tail.
     expect(activity.element.classList.contains('benny-run-chased')).toBe(true);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
     g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     expect(g.over).toBe(true);
     // The scene plays first: no card yet, but the run is already recorded (plan 1.3); a tap skips the scene, only after 1 s.
@@ -61,6 +63,7 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!; g.score = 120;
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
     g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     expect(g.over).toBe(true); expect(finished).toHaveLength(1);
     // The cross during the scene: the screen closes, the run stays recorded, never twice.
@@ -70,6 +73,7 @@ describe('« Benny Rampage » screen', () => {
     // A new run is recorded on its own.
     activity.open(); document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const h = activity.game!; h.entities = [{id: 9003, kind: 'pillar', lane: h.lane, z: h.distance + 2}]; step(400);
+    h.lastBumpAt! -= BENNY_RUN.invincibleMs;
     h.entities = [{id: 9004, kind: 'pillar', lane: h.lane, z: h.distance + 2}]; step(400);
     expect(finished).toHaveLength(2);
     // Skipping the scene shows the card without recording the run again.
@@ -84,6 +88,7 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!; g.score = 300; g.coins = 40; g.pots = 4;
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
     g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400); step(1000);
     document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
     const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!, big = card.querySelector('.benny-run-big')!;
@@ -101,6 +106,7 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!; g.coins = 7;
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
     g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!;
     expect(card.hidden).toBe(true);

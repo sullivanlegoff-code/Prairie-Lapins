@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {advanceBennyRun, BENNY_RUN as C, grantRunPower, inCalmStart, isGoldenPot, challengeGoal, comboMultiplier, dragonNear, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents, waterAt,
+import {advanceBennyRun, BENNY_RUN as C, grantRunPower, inCalmStart, isGoldenPot, challengeGoal, comboMultiplier, dragonNear, dragonVisible, invincible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents, waterAt,
   type BennyRun, type RunEntity, type RunKind} from '../src/simulation/bennyRun';
 import {OBSTACLE_HIGH} from '../src/ui/bennyRunLook';
 
@@ -43,8 +43,22 @@ describe('Benny Rampage rules', () => {
     expect(dragonVisible(g)).toBe(true); expect(g.over).toBe(false);
     run(g, C.dragonMs); expect(dragonVisible(g)).toBe(false);
     place(g, 'pillar', 1, 3); run(g, 1000); expect(g.over).toBe(false);
-    place(g, 'ember', 1, 3); run(g, 1000);
+    // (Past her 5 s of invincibility, still within the Dragon's 10 s.)
+    run(g, C.invincibleMs); place(g, 'ember', 1, 3); run(g, 1000);
     expect(g.over).toBe(true); expect(takeRunEvents(g).at(-1)?.type).toBe('caught');
+  });
+  it('makes her invincible 5 s after her first life lost: she goes through everything, then a bump catches her (owner, 2 Dec. 2026)', () => {
+    const g = quiet(); run(g, C.introMs + 10);
+    place(g, 'pillar', 1, 3); run(g, 1000); expect(invincible(g)).toBe(true);
+    takeRunEvents(g);
+    place(g, 'pillar', 1, 3); run(g, 800); place(g, 'ember', 1, 3); run(g, 800);
+    expect(g.over).toBe(false); expect(types(g)).toEqual(['spared', 'spared']); expect(g.hits).toMatchObject({decor: 1, creature: 0});
+    run(g, g.lastBumpAt! + C.invincibleMs - g.at + 20); expect(invincible(g)).toBe(false); expect(dragonNear(g)).toBe(true);
+    place(g, 'pillar', 1, 3); run(g, 1000);
+    expect(g.over).toBe(true); expect(takeRunEvents(g).at(-1)?.type).toBe('caught');
+  });
+  it('keeps no invincibility in the tutorial, where a bump only makes her stumble', () => {
+    const g = startBennyRun(0, 1, 3, true); g.lastBumpAt = 0; expect(invincible(g)).toBe(false);
   });
   it('kicks open a pot met straight on: its points and the combo, no bump', () => {
     const g = quiet(); place(g, 'pot', 1, 3); run(g, 1000);

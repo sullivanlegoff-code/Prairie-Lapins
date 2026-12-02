@@ -25,8 +25,9 @@ describe('Benny Rampage: what deals the bumps', () => {
     place(g, 'barrier', 1, 3); run(g, 1000);
     expect(takeRunEvents(g).find(e => e.type === 'bump')).toMatchObject({cause: 'decor'});
     expect(g.hits).toEqual({decor: 1, creature: 0, lapin: 0});
-    // A creature in the next lane, passed without striking it: it strikes back, and the Dragon (still near) catches her.
-    place(g, 'dragonnet', 0, 5); run(g, 1000);
+    // A creature in the next lane, passed without striking it once her 5 s of invincibility are over: it strikes back, and the
+    // Dragon (still near) catches her.
+    run(g, C.invincibleMs); place(g, 'dragonnet', 0, 5); run(g, 1000);
     expect(g.hits).toEqual({decor: 1, creature: 1, lapin: 0});
     expect(g.over).toBe(true); expect(g.endCause).toBe('creature');
     expect(takeRunEvents(g).find(e => e.type === 'caught')).toMatchObject({cause: 'creature'});
