@@ -50,7 +50,7 @@ describe('« Benny Rampage »: the powers seen on Benny (30 Nov. 2026)', () => {
     });
     afterEach(() => { document.body.innerHTML = ''; vi.useRealTimers(); });
     function mount(sounds: [string, number][]) {
-      const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: step => frames.push(step), best: () => 50, sound: (kind, pitch = 1) => sounds.push([kind, pitch])});
+      const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: step => frames.push(step), best: () => 50, sound: (kind, pitch = 1) => sounds.push([kind, pitch])});
       activity.open(); document.querySelector<HTMLElement>('[data-benny-run-start]')!.click();
       const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); const pending = frames.splice(0); for (const f of pending) f(); } };
       return {activity, step};

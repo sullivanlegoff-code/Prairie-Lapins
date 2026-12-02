@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountBennyRunActivity} from '../src/ui/BennyRunActivity';
+import {BENNY_RUN} from '../src/simulation/bennyRun';
+// @ts-expect-error -- the browser tsconfig has no Node types; Vitest runs this file in Node.
+import {readFileSync} from 'node:fs';
 
-/** The run's screen, driven by a hand clock and hand frames (no canvas drawing in happy-dom). */
+/** The run's screen, driven by a hand clock and hand frames (no canvas drawing in happy-dom). These tests start straight in the run
+ *  (`opening: false`): the start in the Dragon's cave before it has its own tests, in benny-run-cave.test.ts. */
 function mount(best = 0) {
   let now = 1000; const frames: (() => void)[] = [], sounds: string[] = [], finished: unknown[] = [];
-  const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: step => frames.push(step), best: () => best,
+  const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: step => frames.push(step), best: () => best,
     sound: kind => sounds.push(kind), onFinished: summary => { finished.push(summary); }});
   activity.open();
   const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); const pending = frames.splice(0); for (const f of pending) f(); } };
@@ -21,7 +25,11 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!;
     expect(g.tutorial).not.toBeNull();
-    // The tutorial's advice holds the tip label under the top bar.
+    // The calm start first (no advice yet), then the tutorial's advice holds the tip label under the top bar.
+    expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(true);
+    // (150 m since 1 Dec. 2026: its first step is laid 30 m before the end, some 11.6 s in.)
+    step(11_000); expect(g.tutorial!.waiting).toBe(true); expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(true);
+    step(1000); expect(g.tutorial!.waiting).toBe(false);
     expect(document.querySelector<HTMLElement>('.benny-run-tip')!.hidden).toBe(false);
     key('ArrowLeft'); expect(g.lane).toBe(0);
     key('ArrowUp'); expect(sounds).toContain('jump');
@@ -34,7 +42,7 @@ describe('« Benny Rampage » screen', () => {
     const after = (g.at - g.startedAt) / (1000 / 120);
     expect(Math.abs(after - Math.round(after))).toBeLessThan(1e-6); expect(Math.round(after - steps)).toBeGreaterThanOrEqual(13);
   });
-  it('shows the Dragon’s countdown after a bump, then a short scene a tap skips, then the score card', () => {
+  it('shows the Dragon’s countdown after a bump, then a scene a tap skips after 1 s, then the score card', () => {
     const {activity, step, finished} = mount(50);
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!;
@@ -42,12 +50,14 @@ describe('« Benny Rampage » screen', () => {
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     // The danger is shown, not written: the screen's edges beat red while the Dragon is on Benny's tail.
     expect(activity.element.classList.contains('benny-run-chased')).toBe(true);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
     g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     expect(g.over).toBe(true);
-    // The scene plays first: no card yet, but the run is already recorded (plan 1.3); a tap skips the scene.
-    const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!;
+    // The scene plays first: no card yet, but the run is already recorded (plan 1.3); a tap skips the scene, only after 1 s.
+    const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!, tap = () => document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
     expect(card.hidden).toBe(true); expect(finished).toHaveLength(1);
-    document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+    tap(); expect(card.hidden).toBe(true);
+    step(1000); tap();
     expect(card.hidden).toBe(false); expect(card.textContent).toMatch(/La Dragon a rattrapé Benny/); expect(finished).toHaveLength(1);
   });
   it('keeps a run left during its end scene, recorded once (plan 1.3)', () => {
@@ -55,6 +65,7 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!; g.score = 120;
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
     g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
     expect(g.over).toBe(true); expect(finished).toHaveLength(1);
     // The cross during the scene: the screen closes, the run stays recorded, never twice.
@@ -64,21 +75,23 @@ describe('« Benny Rampage » screen', () => {
     // A new run is recorded on its own.
     activity.open(); document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const h = activity.game!; h.entities = [{id: 9003, kind: 'pillar', lane: h.lane, z: h.distance + 2}]; step(400);
+    h.lastBumpAt! -= BENNY_RUN.invincibleMs;
     h.entities = [{id: 9004, kind: 'pillar', lane: h.lane, z: h.distance + 2}]; step(400);
     expect(finished).toHaveLength(2);
     // Skipping the scene shows the card without recording the run again.
-    key(' '); expect(finished).toHaveLength(2);
+    step(1000); key(' '); expect(document.querySelector<HTMLElement>('[data-benny-run-card]')!.hidden).toBe(false); expect(finished).toHaveLength(2);
   });
   it('counts the score and the loot up on the end card, shows only the figures that are not zero and the rewarded runs left', () => {
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: step => frames.push(step), best: () => 50,
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: step => frames.push(step), best: () => 50,
       onFinished: () => ({pattes: 40, hearts: 1, notes: ['Record de décor battu : Grotte !'], rewardedLeft: 2, rewardedPerDay: 3})});
     activity.open();
     const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); for (const f of frames.splice(0)) f(); } };
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
     const g = activity.game!; g.score = 300; g.coins = 40; g.pots = 4;
     g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
-    g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
+    g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400); step(1000);
     document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
     const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!, big = card.querySelector('.benny-run-big')!;
     expect(Number(big.textContent)).toBeLessThan(g.score);
@@ -89,6 +102,22 @@ describe('« Benny Rampage » screen', () => {
     expect(card.textContent).toMatch(/Encore 2 courses récompensées aujourd’hui sur 3/); expect(card.textContent).toMatch(/Record de décor battu/);
     expect(card.querySelector('.benny-run-record')!.classList.contains('show')).toBe(true);
     expect(card.querySelector('button')!.textContent).toBe('Rejouer');
+  });
+  it('shows the end card by itself when the scene’s paintings do not come, and lays it out as the den’s tablet (6B)', () => {
+    const {activity, step} = mount(50);
+    document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100);
+    const g = activity.game!; g.coins = 7;
+    g.entities = [{id: 9001, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    g.lastBumpAt! -= BENNY_RUN.invincibleMs; // (Her 5 s of invincibility over, the Dragon still near.)
+    g.entities = [{id: 9002, kind: 'pillar', lane: g.lane, z: g.distance + 2}]; step(400);
+    const card = document.querySelector<HTMLElement>('[data-benny-run-card]')!;
+    expect(card.hidden).toBe(true);
+    // (No picture ever loads in happy-dom: after 1.5 s the card comes without the scene.)
+    step(1700); expect(card.hidden).toBe(false); expect(card.classList.contains('benny-run-end')).toBe(true);
+    const tablet = card.querySelector('.benny-run-tablet')!;
+    expect(tablet.querySelector<HTMLImageElement>('img.benny-run-duo')!.src).toMatch(/fin-ecran-duo\.webp$/);
+    expect([...tablet.querySelectorAll('.benny-run-prize')].map(li => [...li.classList].find(c => c !== 'benny-run-prize'))).toEqual(['benny-run-metres', 'benny-run-time', 'benny-run-coin']);
+    expect([...card.querySelectorAll('.benny-run-buttons button')].map(b => b.textContent)).toEqual(['Rejouer', 'Quitter']);
   });
   it('pays the run when « Quitter » is pressed from the pause, then shows its end card (D2)', () => {
     const {activity, step, finished} = mount(50);
@@ -114,7 +143,7 @@ describe('« Benny Rampage » screen', () => {
   it('starts every run at full quality, even after a slow run softened the picture (lot 2.2)', () => {
     Object.defineProperty(window, 'devicePixelRatio', {value: 2, configurable: true});
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: f => frames.push(f), best: () => 50});
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: f => frames.push(f), best: () => 50});
     const canvas = document.querySelector<HTMLCanvasElement>('[data-benny-run-canvas]')!;
     canvas.getBoundingClientRect = () => ({x: 0, y: 0, left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844, toJSON: () => ({})});
     activity.open();
@@ -122,7 +151,7 @@ describe('« Benny Rampage » screen', () => {
     document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100, 16);
     expect(canvas.width).toBe(780);
     // Every frame 45 ms apart for long enough: the walls go wider, then the picture softer.
-    for (let i = 0; i < 8; i++) { const g = activity.game!; g.entities = []; g.nextSpawnZ = Infinity; g.holes = []; g.pits = []; step(45 * 60, 45); }
+    for (let i = 0; i < 8; i++) { const g = activity.game!; g.entities = []; g.nextSpawnZ = Infinity; g.holes = []; g.pits = []; g.fords = []; step(45 * 60, 45); }
     expect(canvas.width).toBeLessThan(780);
     document.querySelector<HTMLElement>('[data-benny-run-pause]')!.click(); document.querySelector<HTMLElement>('[data-benny-run-quit]')!.click();
     document.querySelector<HTMLElement>('[data-benny-run-again]')!.click();
@@ -142,7 +171,7 @@ describe('« Benny Rampage » screen', () => {
   });
   it('puts the start button’s words back when the phone was turned sideways while loading (lot 2.6)', () => {
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: f => frames.push(f), best: () => 50, waitForArt: 2000});
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: f => frames.push(f), best: () => 50, waitForArt: 2000});
     activity.open();
     const go = document.querySelector<HTMLButtonElement>('[data-benny-run-start]')!, label = go.textContent;
     go.click(); expect(go.textContent).toBe('Chargement…'); expect(go.disabled).toBe(true);
@@ -152,7 +181,7 @@ describe('« Benny Rampage » screen', () => {
   });
   it('names the first three dodges, shows the run’s winnings on the pause card and the rewarded runs left on the start card (lot 2.7)', () => {
     let now = 1000; const frames: (() => void)[] = [];
-    const activity = mountBennyRunActivity(document.body, {clock: () => now, frame: f => frames.push(f), best: () => 50, rewardedLeft: () => ({left: 2, perDay: 3})});
+    const activity = mountBennyRunActivity(document.body, {opening: false, clock: () => now, frame: f => frames.push(f), best: () => 50, rewardedLeft: () => ({left: 2, perDay: 3})});
     activity.open();
     expect(document.querySelector('[data-benny-run-card]')!.textContent).toMatch(/Encore 2 courses récompensées aujourd’hui sur 3\./);
     const step = (ms: number) => { for (let t = 0; t < ms; t += 16) { now += 16; vi.advanceTimersByTime(16); for (const f of frames.splice(0)) f(); } };
@@ -167,7 +196,7 @@ describe('« Benny Rampage » screen', () => {
     expect(document.querySelector('[data-benny-run-card]')!.textContent).toMatch(/Tu as gagné 7 pièces et 1 Cœur pendant cette course\./);
   });
   it('says on the start card when no rewarded run is left today', () => {
-    mountBennyRunActivity(document.body, {clock: () => 0, frame: () => 1, rewardedLeft: () => ({left: 0, perDay: 3})}).open();
+    mountBennyRunActivity(document.body, {opening: false, clock: () => 0, frame: () => 1, rewardedLeft: () => ({left: 0, perDay: 3})}).open();
     expect(document.querySelector('[data-benny-run-card]')!.textContent).toMatch(/Plus de course récompensée aujourd’hui : tu cours pour le plaisir\./);
   });
   it('plays a shock wave at full pace: no slow motion, and its strikes freeze nothing', () => {
@@ -237,5 +266,55 @@ describe('« Benny Rampage » screen', () => {
     expect(document.querySelector<HTMLElement>('[data-benny-run-turn]')!.hidden).toBe(false);
     document.querySelector<HTMLElement>('[data-benny-run-start]')?.click();
     expect(activity.playing).toBe(false);
+  });
+});
+
+/** The meadow's decor of 30 Nov. 2026 drawn through a 2D context that answers everything (happy-dom draws nothing), every picture
+ *  loading at once: the paintings it draws from are noted by their file. */
+describe('« Benny Rampage »: the meadow’s decor on the screen', () => {
+  const descriptors = (['src', 'complete', 'naturalWidth', 'naturalHeight', 'decode'] as const).map(k => [k, Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, k)] as const);
+  afterEach(() => { for (const [k, d] of descriptors) { if (d) Object.defineProperty(HTMLImageElement.prototype, k, d); else delete (HTMLImageElement.prototype as unknown as Record<string, unknown>)[k]; } vi.restoreAllMocks(); });
+  function paintedCanvas(): Set<string> {
+    const drawn = new Set<string>(), gradient = {addColorStop: () => undefined, setTransform: () => undefined};
+    const k2d = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (target, name) => name in target ? target[name] : name === 'createRadialGradient' || name === 'createLinearGradient' || name === 'createPattern' ? () => gradient
+        : name === 'drawImage' ? (image: {src?: string}) => { if (image?.src) drawn.add(image.src); } : name === 'measureText' ? () => ({width: 10}) : name === 'getTransform' ? () => ({a: 1, b: 0, c: 0, d: 1, e: 0, f: 0}) : () => undefined,
+      set: (target, name, value) => { target[name] = value; return true; },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => kind === '2d' ? k2d : null) as never);
+    // Every picture loads at once (a moment after its address is set).
+    const own = new WeakMap<HTMLImageElement, string>();
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {configurable: true, get(this: HTMLImageElement) { return own.get(this) ?? ''; },
+      set(this: HTMLImageElement, value: string) { own.set(this, value); if (value) setTimeout(() => this.onload?.(new Event('load')), 0); }});
+    for (const [k, v] of [['complete', true], ['naturalWidth', 256], ['naturalHeight', 64]] as const) Object.defineProperty(HTMLImageElement.prototype, k, {configurable: true, get: () => v});
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', {configurable: true, value: () => Promise.resolve()});
+    return drawn;
+  }
+  const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  it('draws a rolling hay bale, a ford, a rope bridge falling behind Benny and the ruins from their paintings, and their burst and splash', async () => {
+    const drawn = paintedCanvas();
+    const {activity, step} = mount(50);
+    document.querySelector<HTMLElement>('[data-benny-run-start]')!.click(); step(100); await settle(); step(50); await settle();
+    const g = activity.game!, d = g.distance, other = g.lane === 0 ? 2 : 0;
+    g.nextSpawnZ = Infinity; g.holes = []; g.pits = [];
+    const bale = {id: 9101, kind: 'fireball' as const, lane: other, z: d + 30, bale: true, rolling: true};
+    g.entities = [bale, {id: 9102, kind: 'pillar', lane: other, z: d + 45, ruin: true}, {id: 9103, kind: 'barrier', lane: other, z: d + 50, rock: 'up', ruin: true},
+      {id: 9104, kind: 'beam', lane: other, z: d + 55, ruin: true}];
+    g.fords = [{from: d + 8, to: d + 13, stones: [g.lane], jump: {from: d + 10, to: d + 10.5}}];
+    g.bridges = [{from: d - 20, to: d + 40}];
+    g.walls.push({side: 'left', from: d, to: d + 60, runnable: true, ruin: true});
+    step(300);
+    g.events.push({type: 'burst', entity: bale}, {type: 'splash', lane: g.lane, z: g.distance});
+    step(200);
+    for (const file of ['foin', 'gue', 'pont', 'ruines', 'gue-berge-pres', 'gue-berge-loin']) expect([...drawn].some(url => url.endsWith(`assets/benny-run/${file}.webp`)), file).toBe(true);
+    expect(g.over).toBe(false);
+  });
+});
+
+describe('« Benny Rampage »: the shock wave on the screen (owner, 2 Dec. 2026)', () => {
+  it('writes no word for it any more: its look alone shows it', () => {
+    const source = readFileSync('src/ui/BennyRunActivity.ts', 'utf8');
+    expect(source).not.toMatch(/word\(['`]Onde de choc/);
+    expect(source).toMatch(/case 'shockwave': \{[\s\S]{0,1200}impactStar\(/);
   });
 });

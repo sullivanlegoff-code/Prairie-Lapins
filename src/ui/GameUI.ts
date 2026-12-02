@@ -909,7 +909,14 @@ export class GameUI {
     else if (selection.kind === 'jumpIsland') this.open({kind: 'jumpIsland'});
     else if (selection.kind === 'debris') this.open({kind: 'debris', id: selection.id});
     else if (selection.kind === 'christmasMarket') { if (christmasActive()) this.open({kind: 'christmasMarket'}); }
-    else if (selection.kind === 'building' || selection.kind === 'rabbit') this.open({kind: selection.kind, id: selection.id});
+    else if (selection.kind === 'building') {
+      // The Antre du dragon opens straight on Benny waiting in the cave (owner, 2 Dec. 2026: « Quand on clique sur l'antre du dragon
+      // on doit directement arriver sur le menu avec benny qui attend dans la grotte »). Its panel stays in the arrangement, to move it.
+      const s = this.snapshot.state;
+      if (s && hasBenny(s) && s.buildings.find(b => b.id === selection.id)?.kind === 'lair') { this.close(); this.bennyRun.open(); return; }
+      this.open({kind: 'building', id: selection.id});
+    }
+    else if (selection.kind === 'rabbit') this.open({kind: 'rabbit', id: selection.id});
   }
   private render(passive = false): void {
     if (passive && this.interactionActive()) { this.pendingRender = true; return; }

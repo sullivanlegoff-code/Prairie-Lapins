@@ -1,4 +1,6 @@
 import {describe, expect, it} from 'vitest';
+// @ts-expect-error -- the browser tsconfig has no Node types; Vitest runs this file in Node.
+import {statSync} from 'node:fs';
 import screen from '../src/ui/BennyRunActivity.ts?raw';
 import look from '../src/ui/bennyRunLook.ts?raw';
 
@@ -46,6 +48,31 @@ describe('the run’s painted atlases', () => {
     for (const name of ['fond-ciel-lave', 'fond-ciel-neige']) {
       expect(files, name).toContain(`assets/benny-run/${name}.webp`);
       expect(source).toContain(`assets/benny-run/${name}.webp`);
+    }
+  });
+  it('paints the meadow’s decor of 30 Nov. 2026 (bale, bridge, ruins, ford) from the owner’s picks, light enough for the iPhone', () => {
+    expect(Object.keys(atlases.foin.frames)).toEqual(['roll-1', 'roll-2', 'roll-3', 'roll-4', 'burst', 'dust']);
+    expect(Object.keys(atlases.pont.frames)).toEqual(['deck', 'fall-1', 'fall-2', 'fall-3', 'post']);
+    expect(Object.keys(atlases.ruines.frames)).toEqual(['pillar', 'rock-air', 'rock-down', 'arch']);
+    expect(Object.keys(atlases.gue.frames)).toEqual(['stone-1', 'stone-2', 'stone-3', 'splash-1', 'splash-2', 'splash-3', 'splash-4']);
+    // The bridge's and the ford's pictures share one square each: one scale from one picture to the next.
+    for (const name of ['pont', 'gue']) expect(new Set(Object.values(atlases[name].frames).map(f => f.slice(2).join())).size, name).toBe(1);
+    // The water (a tile), the ford's two banks and the ruined wall to run on: encoded, asked for by the screen.
+    for (const name of ['decor-eau', 'gue-berge-pres', 'gue-berge-loin', 'ruines-mur']) { expect(files, name).toContain(`assets/benny-run/${name}.webp`); expect(source).toContain(`'${name}'`); }
+    for (const name of ['foin', 'pont', 'ruines', 'gue', 'decor-eau', 'gue-berge-pres', 'gue-berge-loin', 'ruines-mur']) expect(statSync(`public/assets/benny-run/${name}.webp`).size, name).toBeLessThan(120_000);
+    // The bale is drawn as a bale, never as a ball of fire, and has its own hint.
+    expect(source).toContain('if (e.bale) return hayBale(');
+    expect(source).toContain("e.bale ? ['bale'] : e.kind === 'fireball' ? ['fire']");
+  });
+  it('paints the island’s rabbits who come into the run (owner’s picks of 1 Dec. 2026), each in one square, light enough for the iPhone', () => {
+    expect(Object.keys(atlases['invite-volant'].frames)).toEqual(['wait-1', 'wait-2', 'carry-1', 'carry-2']);
+    expect(Object.keys(atlases['invite-dadi'].frames)).toEqual(['wait-1', 'wait-2', 'boom', 'wave']);
+    expect(Object.keys(atlases['invite-phoenix'].frames)).toEqual(['fly-1', 'fly-2', 'turn', 'feather-1', 'feather-2']);
+    expect(Object.keys(atlases['invite-feu'].frames)).toEqual(['run-1', 'run-2', 'cross-1', 'cross-2', 'flame-1', 'flame-2']);
+    for (const name of ['invite-volant', 'invite-dadi', 'invite-phoenix', 'invite-feu']) {
+      // One scale from one picture to the next (the rabbit never changes size), and a small file.
+      expect(new Set(Object.values(atlases[name].frames).map(f => f.slice(2).join())).size, name).toBe(1);
+      expect(statSync(`public/assets/benny-run/${name}.webp`).size, name).toBeLessThan(80_000);
     }
   });
   it('runs under the day sky of « Le vol de Benny » over the meadow, no more among the floating isles (owner, 21 Nov. 2026)', () => {

@@ -1,11 +1,12 @@
 import {describe, expect, it} from 'vitest';
-import {advanceBennyRun, BENNY_RUN as C, grantRunPower, isGoldenPot, challengeGoal, comboMultiplier, dragonVisible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents,
+import {advanceBennyRun, BENNY_RUN as C, grantRunPower, inCalmStart, isGoldenPot, challengeGoal, comboMultiplier, dragonNear, dragonVisible, invincible, holeAt, lanesAt, inAir, reach, runHeight, runInput, tutorialStep, runnableAt, runSummary, settingAt, startBennyRun, takeRunEvents, waterAt,
   type BennyRun, type RunEntity, type RunKind} from '../src/simulation/bennyRun';
 import {OBSTACLE_HIGH} from '../src/ui/bennyRunLook';
 
 /** A run with nothing laid out by chance: the test places what it needs, `z` metres ahead of Benny. */
 function quiet(seed = 7, lanes = 3): BennyRun {
-  const g = startBennyRun(0, seed, lanes); g.entities = []; g.nextSpawnZ = Infinity; g.nextSettingAt = Infinity; g.nextChallengeAt = Infinity;
+  // (No calm start either: the test is in the game at once, the speed ramp counting from the start.)
+  const g = startBennyRun(0, seed, lanes); g.entities = []; g.nextSpawnZ = Infinity; g.nextSettingAt = Infinity; g.nextChallengeAt = Infinity; g.calmTo = 0;
   for (const w of g.walls) w.runnable = true; g.wallsTo = {left: 1e9, right: 1e9}; g.walls.push({side: 'left', from: 0, to: 1e9, runnable: true}, {side: 'right', from: 0, to: 1e9, runnable: true});
   return g;
 }
@@ -42,8 +43,22 @@ describe('Benny Rampage rules', () => {
     expect(dragonVisible(g)).toBe(true); expect(g.over).toBe(false);
     run(g, C.dragonMs); expect(dragonVisible(g)).toBe(false);
     place(g, 'pillar', 1, 3); run(g, 1000); expect(g.over).toBe(false);
-    place(g, 'ember', 1, 3); run(g, 1000);
+    // (Past her 5 s of invincibility, still within the Dragon's 10 s.)
+    run(g, C.invincibleMs); place(g, 'ember', 1, 3); run(g, 1000);
     expect(g.over).toBe(true); expect(takeRunEvents(g).at(-1)?.type).toBe('caught');
+  });
+  it('makes her invincible 5 s after her first life lost: she goes through everything, then a bump catches her (owner, 2 Dec. 2026)', () => {
+    const g = quiet(); run(g, C.introMs + 10);
+    place(g, 'pillar', 1, 3); run(g, 1000); expect(invincible(g)).toBe(true);
+    takeRunEvents(g);
+    place(g, 'pillar', 1, 3); run(g, 800); place(g, 'ember', 1, 3); run(g, 800);
+    expect(g.over).toBe(false); expect(types(g)).toEqual(['spared', 'spared']); expect(g.hits).toMatchObject({decor: 1, creature: 0});
+    run(g, g.lastBumpAt! + C.invincibleMs - g.at + 20); expect(invincible(g)).toBe(false); expect(dragonNear(g)).toBe(true);
+    place(g, 'pillar', 1, 3); run(g, 1000);
+    expect(g.over).toBe(true); expect(takeRunEvents(g).at(-1)?.type).toBe('caught');
+  });
+  it('keeps no invincibility in the tutorial, where a bump only makes her stumble', () => {
+    const g = startBennyRun(0, 1, 3, true); g.lastBumpAt = 0; expect(invincible(g)).toBe(false);
   });
   it('kicks open a pot met straight on: its points and the combo, no bump', () => {
     const g = quiet(); place(g, 'pot', 1, 3); run(g, 1000);
@@ -197,6 +212,16 @@ describe('Benny Rampage rules', () => {
     // From the ground, the same jump stays low: no shock wave.
     const h = quiet(); runInput(h, h.at, 'up'); run(h, 300); runInput(h, h.at, 'down'); run(h, 300); expect(types(h)).not.toContain('shockwave');
   });
+  it('sends its shock wave 30 % farther (owner, 2 Dec. 2026): 1.95 m behind her to 7.8 m ahead, every lane', () => {
+    expect(C.shockReach).toBeCloseTo(6 * 1.3); expect(C.shockBehind).toBeCloseTo(1.5 * 1.3);
+    const g = quiet(); run(g, C.introMs);
+    // Landing now from a charge 2 m up: the creatures 7.3 m ahead and 1.6 m behind are struck, the one 8.6 m ahead stays.
+    g.pound = true; g.poundFrom = 2; g.airFrom = g.at - 100; g.airUntil = g.at + C.step / 2;
+    const near = place(g, 'dragonnet', 2, 7.3), behind = place(g, 'ember', 0, -1.6), far = place(g, 'dragonnet', 0, 8.6);
+    run(g, C.step);
+    expect(types(g)).toContain('shockwave');
+    expect(g.entities).not.toContain(near); expect(g.entities).not.toContain(behind); expect(g.entities).toContain(far);
+  });
   it('swiping away from the wall comes down into the middle lane at once, and strikes what waits there', () => {
     const g = quiet(); run(g, C.introMs); runInput(g, g.at, 'right'); runInput(g, g.at, 'right'); expect(g.wall?.side).toBe('right');
     place(g, 'dragonnet', 1, 4); runInput(g, g.at, 'left');
@@ -276,7 +301,8 @@ describe('Benny Rampage rules', () => {
     expect(g.setting).toBe('grotte'); expect(g.upcoming).toBeNull(); expect(takeRunEvents(g).some(e => e.type === 'setting')).toBe(false);
   });
   it('changes the setting ahead of Benny when one is due (kept for later): it comes into sight, then she runs into it', () => {
-    const g = startBennyRun(0, 11); g.entities = []; g.nextSpawnZ = Infinity; g.lastBumpAt = null; g.nextSettingAt = g.at + 1000;
+    // (No calm start: the settings would wait for its end.)
+    const g = startBennyRun(0, 11); g.entities = []; g.fords = []; g.nextSpawnZ = Infinity; g.lastBumpAt = null; g.calmTo = 0; g.nextSettingAt = g.at + 1000;
     run(g, g.nextSettingAt - g.at + 10);
     const next = g.upcoming!; expect(next.setting).not.toBe(g.setting); expect(next.z - g.distance).toBeCloseTo(C.settingAhead, 0);
     expect(settingAt(g, g.distance + 10)).toBe(g.setting); expect(settingAt(g, next.z + 1)).toBe(next.setting);
@@ -297,9 +323,11 @@ describe('Benny Rampage rules', () => {
   });
   it('lays the road out in varied patterns: pot slaloms, rows of creatures, coin arcs over barriers, and always a way through', () => {
     const g = startBennyRun(0, 3), seen = new Map<number, RunEntity>(), width = new Map<number, number>(); let wide = false;
-    for (let t = 0; t < 200_000; t += 250) { for (const e of g.entities) { seen.set(e.id, e); width.set(e.z, lanesAt(g, e.z)); } g.entities = g.entities.filter(e => e.z > g.distance + 20); g.pits = g.pits.filter(p => p.from > g.distance + 20); g.holes = g.holes.filter(h => h.from > g.distance + 20); advanceBennyRun(g, t); }
+    for (let t = 0; t < 200_000; t += 250) { for (const e of g.entities) { seen.set(e.id, e); width.set(e.z, lanesAt(g, e.z)); } g.entities = g.entities.filter(e => e.z > g.distance + 20); g.pits = g.pits.filter(p => p.from > g.distance + 20); g.holes = g.holes.filter(h => h.from > g.distance + 20); g.fords = g.fords.filter(f => f.from > g.distance + 20); advanceBennyRun(g, t); }
     // More runs for the rarer things (the powers, the flying monsters).
-    for (const seed of [4, 5]) { const g2 = startBennyRun(0, seed); for (let t = 0; t < 200_000; t += 250) { for (const e of g2.entities) seen.set(-e.id - seed * 1e6, {...e, z: -1e7 - e.id - seed * 1e6}); g2.entities = g2.entities.filter(e => e.z > g2.distance + 20); g2.pits = g2.pits.filter(p => p.from > g2.distance + 20); g2.holes = g2.holes.filter(h => h.from > g2.distance + 20); advanceBennyRun(g2, t); if (g2.zones.length) wide = true; } }
+    // (Seed 8 too since 1 Dec. 2026: a power is rare on a coin line, one in 3 to 7 of these runs, before as after; the 150 m calm
+    //  start shifts the draws, and seeds 3 to 5 no longer happen to lay one: seed 8 does.)
+    for (const seed of [4, 5, 8]) { const g2 = startBennyRun(0, seed); for (let t = 0; t < 200_000; t += 250) { for (const e of g2.entities) seen.set(-e.id - seed * 1e6, {...e, z: -1e7 - e.id - seed * 1e6}); g2.entities = g2.entities.filter(e => e.z > g2.distance + 20); g2.pits = g2.pits.filter(p => p.from > g2.distance + 20); g2.holes = g2.holes.filter(h => h.from > g2.distance + 20); g2.fords = g2.fords.filter(f => f.from > g2.distance + 20); advanceBennyRun(g2, t); if (g2.zones.length) wide = true; } }
     const all = [...seen.values()], kinds = new Set(all.map(e => e.kind));
     for (const kind of ['coin', 'pot', 'barrier', 'beam', 'pillar', 'dragonnet', 'chest', 'ember', 'flyer', 'power'] as const) expect(kinds).toContain(kind);
     expect(all.some(e => e.kind === 'coin' && (e.up ?? 0) > 1)).toBe(true); // A coin arc.
@@ -316,7 +344,13 @@ describe('Benny Rampage rules', () => {
     const g = startBennyRun(0, 7, 3, true); for (const w of g.walls) w.runnable = true;
     /** Runs until the step's thing is `at` m ahead (the nearest of them). */
     const until = (at: number) => { for (let i = 0; i < 2000 && g.entities.every(e => e.z - g.distance > at); i++) run(g, 10); };
-    expect(tutorialStep(g)).toBe('pot'); expect(g.entities).toHaveLength(1);
+    // The calm start first: only its coins on the road, no advice yet; the first step is laid just past it, with its advice.
+    expect(g.entities.every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true); expect(takeRunEvents(g).some(e => e.type === 'tutorial')).toBe(false);
+    for (let i = 0; i < 2000 && g.tutorial!.waiting; i++) run(g, 10);
+    expect(takeRunEvents(g)).toContainEqual({type: 'tutorial', step: 'pot'}); expect(g.distance).toBeLessThan(C.calmLen);
+    // (The calm start's coins taken away: `until` measures from the step's thing alone.)
+    g.entities = g.entities.filter(e => e.kind !== 'coin' && e.kind !== 'wallCoin');
+    expect(tutorialStep(g)).toBe('pot'); expect(g.entities).toHaveLength(1); expect(g.entities[0].z).toBeGreaterThan(C.calmLen);
     until(-2); run(g, 200); // Missed: it comes back.
     expect(takeRunEvents(g).some(e => e.type === 'tutorial' && e.again)).toBe(true); expect(tutorialStep(g)).toBe('pot');
     until(5); runInput(g, g.at, g.entities[0].lane < g.lane ? 'left' : 'right'); run(g, 20); expect(tutorialStep(g)).toBe('jump');
@@ -332,6 +366,77 @@ describe('Benny Rampage rules', () => {
     runInput(g, g.at, side); expect(g.wall).not.toBeNull(); run(g, 2500); // Climbing at once, the wall run lasts past the pillars.
     expect(g.tutorial).toBeNull(); expect(g.lastBumpAt).toBeNull(); expect(g.speed).toBeCloseTo(C.speedStart, 0);
     run(g, 3000); expect(g.entities.length).toBeGreaterThan(0); // The road fills up again.
+  });
+  it('starts calm (owner, 30 Nov. and 1 Dec.): 150 m with only a few lines of coins and both walls to run on', () => {
+    expect(C.calmLen).toBe(150);
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = startBennyRun(0, seed * 7919);
+      expect(inCalmStart(g)).toBe(true);
+      const calm = g.entities.filter(e => e.z < C.calmLen);
+      expect(calm.every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true);
+      expect(calm.length).toBeGreaterThanOrEqual(20); expect(calm.some(e => e.kind === 'wallCoin' && e.lane < 0)).toBe(true); expect(calm.some(e => e.kind === 'wallCoin' && e.lane > 2)).toBe(true);
+      // (None in the first metres, run out of the cave while the rules are still: see bennyRunCave.) Spread over the 150 m.
+      expect(calm.every(e => e.z >= C.calmCoinsAt)).toBe(true); expect(Math.max(...calm.map(e => e.z))).toBeLessThan(C.calmLen);
+      expect(Math.max(...calm.map(e => e.z)) - Math.min(...calm.map(e => e.z))).toBeGreaterThan(100);
+      expect(new Set(calm.filter(e => e.kind === 'coin').map(e => e.lane)).size).toBeGreaterThanOrEqual(3);
+      expect(g.holes.concat(g.pits).every(h => h.from >= C.calmLen)).toBe(true); expect([...g.ledges, ...g.platforms].every(p => p.from >= C.calmLen)).toBe(true);
+      for (const side of ['left', 'right'] as const) for (let z = 0; z < C.calmLen; z += 2) expect(runnableAt(g, side, z)).toBe(true);
+      expect(g.entities.filter(e => e.kind !== 'coin' && e.kind !== 'wallCoin').every(e => e.z >= C.calmLen)).toBe(true);
+    }
+  });
+  it('lets nothing that can bump into the 150 m of the chase, on 20 runs played through, the Dragon on Benny’s heels all along', () => {
+    for (const tutorial of [false, true]) for (let seed = 1; seed <= 20; seed++) {
+      const g = startBennyRun(0, seed * 104_729, 3, tutorial);
+      // Everything ever laid before the end of the calm start, wherever Benny is (she stays in her lane, as a player who waits).
+      const seen = new Map<number, RunEntity>(), early = (z: number) => z < C.calmLen;
+      for (let i = 0; i < 4000 && g.distance < C.calmLen + 2; i++) {
+        run(g, 10);
+        for (const e of g.entities) seen.set(e.id, e);
+        const label = `seed ${seed}${tutorial ? ' (tutorial)' : ''} at ${g.distance.toFixed(1)} m`;
+        for (const side of ['left', 'right'] as const) for (const w of g.walls) if (w.side === side && w.from < C.calmLen) expect(w.void, label).toBeFalsy();
+        expect([...g.holes, ...g.pits, ...g.fords, ...g.bridges, ...g.ledges, ...g.platforms, ...g.zones].every(h => h.from >= C.calmLen), label).toBe(true);
+        expect(g.moments.every(m => m.from >= C.calmLen), label).toBe(true);
+        expect(g.guest === null || g.guest.from >= C.calmLen, label).toBe(true);
+        if (inCalmStart(g)) {
+          expect(dragonVisible(g), label).toBe(true); expect(dragonNear(g), label).toBe(false);
+          expect(g.speed, label).toBe(C.speedStart); expect(g.challenge, label).toBeNull();
+          if (g.tutorial) expect(g.entities.filter(e => e.kind !== 'coin' && e.kind !== 'wallCoin').every(e => e.z >= C.calmLen), label).toBe(true);
+        }
+      }
+      expect(inCalmStart(g)).toBe(false);
+      expect([...seen.values()].filter(e => early(e.z)).every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true);
+      expect(takeRunEvents(g).filter(e => e.type === 'bump' || e.type === 'caught' || e.type === 'fall')).toHaveLength(0);
+      expect(g.lastBumpAt).toBeNull(); expect(g.over).toBe(false); expect(g.hits).toEqual({decor: 0, creature: 0, lapin: 0});
+    }
+  });
+  it('keeps the Dragon in sight all along the calm start, lets her fly off just past it, and never counts her as « on Benny’s heels »', () => {
+    const g = startBennyRun(0, 5); g.active = {power: 'flight', until: Infinity}; // (Over everything: only the Dragon is checked.)
+    while (inCalmStart(g)) { expect(dragonVisible(g)).toBe(true); run(g, 50); }
+    expect(g.calmLeftAt).not.toBeNull(); expect(g.at - g.startedAt).toBeGreaterThan(C.introMs);
+    expect(dragonVisible(g)).toBe(true);
+    run(g, C.calmDragonMs); expect(dragonVisible(g)).toBe(false);
+    // Just past the calm start, while she is still in sight: a bump is a first bump (the rule « second bump = caught » unchanged).
+    const h = startBennyRun(0, 5); h.active = {power: 'flight', until: Infinity};
+    while (inCalmStart(h)) run(h, 10);
+    h.active = null; h.entities = []; expect(dragonVisible(h)).toBe(true); expect(dragonNear(h)).toBe(false);
+    place(h, 'pillar', h.lane, 1); run(h, 400);
+    expect(h.lastBumpAt).not.toBeNull(); expect(h.over).toBe(false); expect(dragonNear(h)).toBe(true);
+  });
+  it('keeps the start speed during the calm start, then speeds up; the first challenge and big moment wait for its end', () => {
+    const g = startBennyRun(0, 7); g.active = {power: 'flight', until: Infinity}; // (Over everything: only the pace is checked.)
+    let left = 0;
+    for (let i = 0; i < 2000 && inCalmStart(g); i++) { run(g, 10); if (inCalmStart(g)) expect(g.speed).toBe(C.speedStart); expect(g.challenge).toBeNull(); left = g.at; }
+    // (150 m at the start speed: more than 13 s.)
+    expect(inCalmStart(g)).toBe(false); expect(left).toBeGreaterThan(13_000);
+    run(g, C.challengeFirstMs - 200); expect(g.challenge).toBeNull(); expect(g.moments).toHaveLength(0);
+    run(g, 400); expect(g.challenge).not.toBeNull();
+    run(g, 5000); expect(g.speed).toBeGreaterThan(C.speedStart + .2);
+  });
+  it('lays the tutorial’s first step just past the calm start', () => {
+    const g = startBennyRun(0, 3, 3, true);
+    expect(g.entities.every(e => e.kind === 'coin' || e.kind === 'wallCoin')).toBe(true);
+    for (let i = 0; i < 2000 && g.tutorial!.waiting; i++) run(g, 10);
+    const pot = g.entities.find(e => e.kind === 'pot')!; expect(pot.z).toBeGreaterThan(C.calmLen); expect(g.speed).toBe(C.speedStart);
   });
   it('charges the ground from the air and breaks the pot ahead', () => {
     const g = quiet(); runInput(g, g.at, 'up'); run(g, 150);
@@ -392,7 +497,7 @@ describe('Benny Rampage rules', () => {
         for (const w of g.walls) walls.set(`${w.side}:${w.from}`, w.runnable);
         for (const h of g.holes) if (!holes.some(o => o.from === h.from)) holes.push({...h});
         g.entities = g.entities.filter(e => e.z > g.distance + 20);
-        advanceBennyRun(g, t); g.lastBumpAt = null; g.fallFrom = null; g.over = false; g.pits = g.pits.filter(p => !p.open); const gap = holeAt(g); if (gap) g.distance = gap.to; // Falls into the void are not the point here: she is carried past.
+        advanceBennyRun(g, t); g.lastBumpAt = null; g.fallFrom = null; g.over = false; g.pits = g.pits.filter(p => !p.open); const gap = holeAt(g) ?? waterAt(g); if (gap) g.distance = gap.to; // Falls into the void (or a ford) are not the point here: she is carried past.
       }
       for (const [z, row] of pillars) if (row.size === width.get(z)) {
         triples++;
@@ -619,7 +724,7 @@ describe('Benny Rampage rules', () => {
     let total = 0;
     for (const seed of [3, 4, 5]) {
       const g = startBennyRun(0, seed, 3); g.setting = 'pont'; let seen = 0;
-      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); run(g, 1000);
+      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); g.fords = g.fords.filter(f => f.from > g.distance + 40); run(g, 1000);
         const vents = g.entities.filter(e => e.geyser); seen += vents.length;
         for (const e of vents) expect(settingAt(g, e.z)).toBe('pont');
         const byZ = new Map<number, number>(); for (const e of vents) byZ.set(e.z, (byZ.get(e.z) ?? 0) + 1);
@@ -794,7 +899,7 @@ describe('Benny Rampage rules', () => {
     let total = 0;
     for (const seed of [3, 4, 5]) {
       const g = startBennyRun(0, seed, 3); let seen = 0;
-      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); run(g, 1000);
+      for (let t = 0; t < 200_000 && !g.over; t += 1000) { g.entities = g.entities.filter(e => e.z > g.distance + 40); g.pits = []; g.holes = g.holes.filter(h => h.from > g.distance + 40); g.fords = g.fords.filter(f => f.from > g.distance + 40); run(g, 1000);
         const rocks = g.entities.filter(e => e.rock); seen += rocks.length;
         for (const e of rocks) expect(settingAt(g, e.z)).toBe('grotte');
         const byZ = new Map<number, number>(); for (const e of rocks) byZ.set(e.z, (byZ.get(e.z) ?? 0) + 1);
@@ -831,18 +936,19 @@ describe('golden pots', () => {
   it('lays no Heart on the road once the run holds as many as it can keep (plan 1.2)', () => {
     // Hearts seen on the road during a long run (Benny kept clear of everything: only the road's layout matters here).
     const seen = (already: number) => {
-      const g = startBennyRun(0, 4242); g.hearts = already; const ids = new Set<number>();
+      const g = startBennyRun(0, 4242); g.hearts = already; const ids = new Set<number>(); let most = 0;
+      const count = () => { const on = g.entities.filter(e => e.kind === 'heart'); for (const e of on) ids.add(e.id); most = Math.max(most, g.hearts - already + on.length); };
       for (let t = 0; t < 240; t++) {
-        g.entities = g.entities.filter(e => { if (e.kind === 'heart') ids.add(e.id); return e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin'; });
+        count(); g.entities = g.entities.filter(e => e.kind === 'heart' || e.kind === 'coin' || e.kind === 'wallCoin'); g.fords = []; g.holes = []; g.pits = [];
         run(g, 1000); if (g.over) break;
-        for (const e of g.entities) if (e.kind === 'heart') ids.add(e.id);
+        count();
       }
-      return {ids: ids.size, picked: g.hearts - already, over: g.over};
+      return {ids: ids.size, most, picked: g.hearts - already, over: g.over};
     };
     const free = seen(0);
     expect(free.ids).toBeGreaterThan(0);
-    // Seven already: at most one more on the road.
-    expect(seen(C.maxHeartsPerRun - 1).ids).toBeLessThanOrEqual(1);
+    // Seven already: at most one more, picked up or on the road, at any time (a Heart missed and left behind lets another come).
+    expect(seen(C.maxHeartsPerRun - 1).most).toBeLessThanOrEqual(1);
     // As many as a run keeps: none any more.
     expect(seen(C.maxHeartsPerRun).ids).toBe(0);
   });
@@ -852,7 +958,7 @@ describe('golden pots', () => {
 function readRoad(seed: number, ms: number, every = 50) {
   const g = startBennyRun(0, seed); const seen = new Map<number, RunEntity>(), moments = new Map<number, {kind: string; from: number; to: number; at: number}>();
   for (let t = every; t <= ms; t += every) {
-    g.over = false; g.fallFrom = null; g.lastBumpAt = null; advanceBennyRun(g, t); takeRunEvents(g); const gap = holeAt(g); if (gap) g.distance = gap.to; // (Carried past a gap: stuck falling in it, the run's clock would go on without the road.)
+    g.over = false; g.fallFrom = null; g.lastBumpAt = null; advanceBennyRun(g, t); takeRunEvents(g); const gap = holeAt(g) ?? waterAt(g); if (gap) g.distance = gap.to; // (Carried past a gap or a ford: stuck falling in it, the run's clock would go on without the road.)
     for (const e of g.entities) if (!seen.has(e.id) && !e.knock && !e.rolling) seen.set(e.id, {...e});
     for (const m of g.moments) if (!moments.has(m.from)) moments.set(m.from, {...m, at: g.at});
   }
@@ -867,14 +973,16 @@ describe('big moments and spacing (16 Nov.)', () => {
       expect(moments[0].kind).toBe('coinRain'); expect(moments[0].at).toBeGreaterThanOrEqual(C.momentFirstMs);
       for (let i = 1; i < moments.length; i++) {
         const gap = moments[i].at - moments[i - 1].at;
-        expect(gap).toBeGreaterThanOrEqual(C.momentMs[0] - 200); expect(gap).toBeLessThan(C.momentMs[1] + 15_000);
+        // (A moment due waits for a rabbit of the island's stretch to end: they come 50 % more often since 2 Dec. 2026.)
+        expect(gap).toBeGreaterThanOrEqual(C.momentMs[0] - 200); expect(gap).toBeLessThan(C.momentMs[1] + 20_000);
         expect(moments[i].kind).not.toBe(moments[i - 1].kind);
       }
     }
   });
   it('makes each big moment out of the existing things: a bridge over the void, dragonnets, coins on blue walls, pots all the way down', () => {
     const kinds = new Set<string>();
-    for (const seed of [21, 22, 23, 24]) {
+    // (Eight runs: since 30 Nov. 2026 two moments in three are made only of decor, see tests/benny-run-decor.test.ts.)
+    for (const seed of [21, 22, 23, 24, 25, 26, 27, 28]) {
       const {g, things, moments, pits} = readRoad(seed * 7919, 240_000, 100);
       for (const m of moments) {
         kinds.add(m.kind);
@@ -890,7 +998,7 @@ describe('big moments and spacing (16 Nov.)', () => {
         }
       }
     }
-    expect([...kinds].sort()).toEqual(['bridge', 'coinRain', 'corridor', 'descent']);
+    for (const kind of ['bridge', 'coinRain', 'corridor', 'descent']) expect(kinds).toContain(kind);
   });
   it('never lays two pots, chests or creatures closer than `laneGap` in one lane (no more piles on the screen)', () => {
     const ground = new Set<RunKind>(['pot', 'chest', 'dragonnet', 'ember', 'flyer']);

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {advanceBennyRun, BENNY_RUN as C, holeAt, runInput, startBennyRun, takeRunEvents, wallLook, type WallSegment} from '../src/simulation/bennyRun';
+import {advanceBennyRun, BENNY_RUN as C, holeAt, runInput, startBennyRun, takeRunEvents, wallLook, waterAt, type WallSegment} from '../src/simulation/bennyRun';
 import {RUN_SIDE_FILES, RUN_SIDES, type RunSidePicture} from '../src/config/bennyRunSides';
 import {BENNY_RUN_DECOR, decorLoaded, decorTiled, stripsPrepared} from '../src/ui/BennyRunActivity';
 
@@ -18,7 +18,7 @@ function road(seed: number, ms = 180_000) {
     for (const w of g.walls) last.set(key(w), {...w});
     g.entities = g.entities.filter(e => e.z > g.distance + 20);
     advanceBennyRun(g, t); takeRunEvents(g); g.lastBumpAt = null; g.fallFrom = null; g.over = false; g.pits = g.pits.filter(p => !p.open);
-    const gap = holeAt(g); if (gap) g.distance = gap.to;
+    const gap = holeAt(g) ?? waterAt(g); if (gap) g.distance = gap.to; // (Carried past a gap or a ford.)
   }
   return {g, first: [...first.values()], last: [...last.values()]};
 }
@@ -28,8 +28,9 @@ describe('Benny Rampage: the sides of the road', () => {
     let segments = 0, runnable = 0;
     for (const seed of [3, 17, 2024]) {
       const {first, last} = road(seed);
-      // As laid (before a pattern makes the walls it needs runnable).
-      const laid = first.filter(w => !w.void);
+      // As laid (before a pattern makes the walls it needs runnable). The calm start makes both of its walls runnable on purpose
+      // (owner, 30 Nov.: « des murs sur lesquels courir »), like a pattern: left out here.
+      const laid = first.filter(w => !w.void && w.from >= C.calmLen);
       segments += laid.length; runnable += laid.filter(w => w.runnable).length;
       for (const w of laid.filter(w => w.runnable)) {
         expect(laid.some(o => o.runnable && o.side === w.side && o.to === w.from), `${seed} ${w.side} ${w.from}`).toBe(false);

@@ -3,6 +3,10 @@
 // and the painted skies, reduced and encoded in WebP with an installed Playwright (like scripts/prepare-benny-run-art.mjs).
 //
 //   PLAYWRIGHT_MODULE=<installed playwright module> node scripts/prepare-benny-run-decor.mjs [--sources <folder>] [--sky <png>] (default: fond-ciel.png in the sources) [--only-sides]
+//   PLAYWRIGHT_MODULE=<installed playwright module> node scripts/prepare-benny-run-decor.mjs --only decor-eau,gue-berge-pres,gue-berge-loin,ruines-mur [--terrain <folder>]
+//
+// `--only a,b`: encodes only these pictures (of TEXTURES or TERRAIN) and nothing else. The meadow's terrain of 30 Nov. 2026 (TERRAIN)
+// comes from its own folder, `--terrain` (default output/imagegen/rampage-decor-final-v1, ignored by Git).
 //
 // The sources (default output/imagegen/course-decor-final-v1, ignored by Git) are square paintings that tile from left to right
 // (and from top to bottom for the planks and the grass).
@@ -14,6 +18,8 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const argument = name => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : undefined; };
 const SOURCES = argument('--sources') ?? 'output/imagegen/course-decor-final-v1';
 const SKY = argument('--sky') ?? `${SOURCES}/fond-ciel.png`;
+const TERRAIN_SOURCES = argument('--terrain') ?? 'output/imagegen/rampage-decor-final-v1';
+const ONLY = argument('--only')?.split(',');
 const TARGET = 'public/assets/benny-run';
 
 /** Each texture: its painting, the rows of white left at its top to drop, and its side once reduced (px). */
@@ -63,6 +69,17 @@ export const TEXTURES = {
  *  wall of cream stones on light blue slabs), cut out of their paintings into tracked masters (assets-source/benny-run/<name>.png,
  *  which repeat end to end), and their width once encoded (px; the height keeps the proportions). `--only-sides` encodes only them. */
 export const SIDE_STRIPS = {'cotes-herbe': 1024, 'cotes-barriere': 890, 'cotes-mur': 1184};
+
+/** The meadow's terrain (owner's picks of 30 Nov. 2026: ford A, ruins A), from `--terrain`: the ford's water seen from above (a square
+ *  that repeats every way, `size` px), and three pieces already cut out (transparent), each `width` px wide at its own proportions:
+ *  the ford's two banks (the near one, water beyond and grass before it; the far one, grass beyond) and the ruined wall to run on,
+ *  all three repeating from left to right. */
+export const TERRAIN = {
+  'decor-eau': {source: 'gue/eau.png', size: 384},
+  'gue-berge-pres': {source: 'pieces/gue/bank-near.png', width: 1024},
+  'gue-berge-loin': {source: 'pieces/gue/bank-far.png', width: 1024},
+  'ruines-mur': {source: 'pieces/ruines/wall.png', width: 1184},
+};
 const ONLY_SIDES = process.argv.includes('--only-sides');
 
 const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -84,17 +101,23 @@ try {
     for (let i = 0; i < buffer.length; i += 0x8000) text += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
     return btoa(text);
   }, {png, crop});
-  for (const [name, width] of Object.entries(SIDE_STRIPS)) {
+  for (const [name, t] of Object.entries(TERRAIN)) {
+    if (ONLY && !ONLY.includes(name)) continue;
+    const png = readFileSync(`${TERRAIN_SOURCES}/${t.source}`), width = t.size ?? t.width, height = t.size ?? Math.round(width * png.readUInt32BE(20) / png.readUInt32BE(16));
+    const webp = Buffer.from(await encode(png.toString('base64'), {width, height, quality: .86}), 'base64');
+    writeFileSync(`${TARGET}/${name}.webp`, webp); sizes[name] = webp.length;
+  }
+  for (const [name, width] of ONLY ? [] : Object.entries(SIDE_STRIPS)) {
     const png = readFileSync(`assets-source/benny-run/${name}.png`), height = Math.round(width * png.readUInt32BE(20) / png.readUInt32BE(16));
     const webp = Buffer.from(await encode(png.toString('base64'), {width, height, quality: .88}), 'base64');
     writeFileSync(`${TARGET}/${name}.webp`, webp); sizes[name] = webp.length;
   }
-  for (const [name, t] of ONLY_SIDES ? [] : Object.entries(TEXTURES)) {
+  for (const [name, t] of ONLY_SIDES ? [] : Object.entries(TEXTURES).filter(([name]) => !ONLY || ONLY.includes(name))) {
     const webp = Buffer.from(await encode(readFileSync(`${SOURCES}/${t.source}`).toString('base64'), {top: t.top ?? 0, width: t.size, height: t.size, quality: .86}), 'base64');
     writeFileSync(`${TARGET}/${name}.webp`, webp); sizes[name] = webp.length;
   }
   // The skies keep their painted size (1024 × 1536), only in WebP: the meadow's, the lava's (smoke, a red glow), the snow's (cold).
-  for (const [name, source] of ONLY_SIDES ? [] : [['fond-ciel', SKY], ['fond-ciel-lave', `${SOURCES}/fond-ciel-lave.png`], ['fond-ciel-neige', `${SOURCES}/fond-ciel-neige.png`]]) {
+  for (const [name, source] of ONLY_SIDES || ONLY ? [] : [['fond-ciel', SKY], ['fond-ciel-lave', `${SOURCES}/fond-ciel-lave.png`], ['fond-ciel-neige', `${SOURCES}/fond-ciel-neige.png`]]) {
     const sky = Buffer.from(await encode(readFileSync(source).toString('base64'), {quality: .84}), 'base64');
     writeFileSync(`${TARGET}/${name}.webp`, sky); sizes[name] = sky.length;
   }
